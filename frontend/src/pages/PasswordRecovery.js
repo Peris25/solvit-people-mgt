@@ -11,7 +11,7 @@ function RecoveryPage({ title, children }) {
     <section style={{ width: '100%', maxWidth: '440px', background: '#fff', padding: '28px', border: '1px solid #ddd' }}>
       <img src="/solvit-logo.png" alt="Solvit" style={{ width: '120px', marginBottom: '20px' }} />
       <h1 style={{ fontSize: '26px', marginTop: 0 }}>{title}</h1>{children}
-      <div style={{ marginTop: 16 }}><button type="button" onClick={() => navigate('/login')} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minHeight: 40, padding: '8px 14px', border: '1px solid #CBD5E1', borderRadius: 6, background: '#fff', color: '#253247', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>Back to sign in</button></div>
+      <div style={{ marginTop: 16 }}><button type="button" onClick={() => navigate('/login')} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minHeight: 40, padding: '8px 14px', border: '1px solid #FF353F', borderRadius: 6, background: '#FF353F', color: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>Back to sign in</button></div>
     </section>
   </main>;
 }
