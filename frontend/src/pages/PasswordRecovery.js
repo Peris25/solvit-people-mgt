@@ -1,16 +1,17 @@
 import PasswordInput from '../components/PasswordInput';
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import * as api from '../services/api';
 
 const inputStyle = { width: '100%', boxSizing: 'border-box', padding: '12px', margin: '6px 0 18px', border: '1px solid #aaa', fontSize: '14px' };
 const buttonStyle = { width: '100%', padding: '12px', background: '#FF353F', color: '#fff', border: 0, fontWeight: 700, cursor: 'pointer' };
 function RecoveryPage({ title, children }) {
+  const navigate=useNavigate();
   return <main style={{ minHeight: '100vh', display: 'flex', justifyContent: 'center', alignItems: 'center', background: '#F5F5F5', fontFamily: 'Arial, Helvetica, sans-serif', padding: '20px', boxSizing: 'border-box' }}>
     <section style={{ width: '100%', maxWidth: '440px', background: '#fff', padding: '28px', border: '1px solid #ddd' }}>
       <img src="/solvit-logo.png" alt="Solvit" style={{ width: '120px', marginBottom: '20px' }} />
       <h1 style={{ fontSize: '26px', marginTop: 0 }}>{title}</h1>{children}
-      <p style={{ marginBottom: 0 }}><Link to="/login">Back to sign in</Link></p>
+      <div style={{ marginTop: 16 }}><button type="button" onClick={() => navigate('/login')} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minHeight: 40, padding: '8px 14px', border: '1px solid #CBD5E1', borderRadius: 6, background: '#fff', color: '#253247', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>Back to sign in</button></div>
     </section>
   </main>;
 }
