@@ -116,7 +116,7 @@ test('employee can enter KPI self-scores values and reflections and submit to th
 
 test('failed submission retains input and never reports success', async () => {
   api.performanceV3Action.mockRejectedValue({ response: { data: { detail: 'Complete all five values' } } });
-  await render(<PerformanceV3Review review={review({ can_self_assess: true })} onUpdated={jest.fn()} />);
+  await render(<PerformanceV3Review review={review({ can_self_assess: true, self_assessment:{actuals:{quality:{actual:1,self_score:1}},values:Array(5).fill({score:8,example:'Specific work example'}),accomplishments:['One','Two','Three'],challenge:'Challenge',do_differently:'Improve',support:'Support'} })} onUpdated={jest.fn()} />);
   const input = container.querySelector('textarea'); await change(input, 'My preserved work');
   await click('Submit to line manager');
   expect(container.querySelector('[role="alert"]').textContent).toContain('Complete all five values');
@@ -269,4 +269,15 @@ test('an earlier cycle is visible for management and cannot be sent through the 
   await click('Delete unused cycle');
   expect(container.querySelector('[aria-label="Delete cycle confirmation"]')).not.toBeNull();
   expect(api.performanceV3Action).not.toHaveBeenCalled();
+});
+
+
+test('self-review submission identifies the missing numeric field without sending incomplete input',async()=>{
+ await render(<PerformanceV3Review review={review({can_self_assess:true})} onUpdated={jest.fn()}/>);
+ await click('Submit to line manager');
+ expect(api.performanceV3Action).not.toHaveBeenCalled();
+ expect(container.querySelector('[role="alert"]').textContent).toContain('My actual for Quality');
+ expect(container.querySelector('.pv-self-kpi-table input').required).toBe(true);
+ expect(container.querySelector('#self-value-score-0').required).toBe(true);
+ await click('Save draft');expect(api.performanceV3Action).toHaveBeenCalledWith('reviews','review','self',expect.objectContaining({submit:false}));
 });

@@ -91,3 +91,30 @@ def test_hr_cannot_compile_own_review():
         with pytest.raises(HTTPException) as error:
             run(reviews.compile_review(db, users['hr'], 'synthetic-review', {'expected_version': 'original'}))
         assert error.value.status_code == 403
+
+
+@pytest.mark.parametrize('area,expected', [('actual','My actual for Scheduling rate'),('self_score','Self-score for Scheduling rate'),('value','Integrity self-score in Section B')])
+def test_missing_numeric_inputs_name_the_exact_field_without_writes(area,expected):
+    db, users = fixture(); employee=db.employees.docs[0];row=review();row['section_a_kpis'][0]['objective']='Scheduling rate'
+    body=self_payload()
+    if area=='value':body['assessment']['values'][0]['score']=''
+    else:body['assessment']['actuals']['quality'][area]=None
+    with patch.object(process,'record',AsyncMock(return_value=(row,employee))),patch.object(process,'today',return_value=date(2026,11,2)),patch.object(process,'evidence',AsyncMock(return_value=[])),patch.object(process,'save',AsyncMock()) as save:
+        with pytest.raises(HTTPException) as error:run(reviews.self_assessment(db,users['staff'],row['id'],body))
+        assert expected in error.value.detail
+        assert 'finite' not in error.value.detail
+        save.assert_not_awaited()
+
+
+def test_draft_accepts_blank_numeric_fields_but_preserves_valid_zero():
+    db, users=fixture();employee=db.employees.docs[0];row=review();body=self_payload();body['submit']=False
+    body['assessment']['actuals']['quality']={'actual':None,'self_score':''}
+    body['assessment']['values'][0]['score']=''
+    async def save(db,user,original,update,event):return {**original,**deepcopy(update)}
+    with patch.object(process,'record',AsyncMock(return_value=(row,employee))),patch.object(process,'today',return_value=date(2026,11,2)),patch.object(process,'evidence',AsyncMock(return_value=[])),patch.object(process,'save',side_effect=save):
+        saved=run(reviews.self_assessment(db,users['staff'],row['id'],body))
+        assert 'actual' not in saved['self_assessment']['actuals']['quality']
+        assert saved['self_assessment']['values'][0]['score'] is None
+        body['assessment']['actuals']['quality']={'actual':0,'self_score':3}
+        saved=run(reviews.self_assessment(db,users['staff'],row['id'],body))
+        assert saved['self_assessment']['actuals']['quality']['actual']==0

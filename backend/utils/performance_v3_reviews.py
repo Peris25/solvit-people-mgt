@@ -1,5 +1,6 @@
 """Explicit V3 assessment transitions; callers must hold the integrity write lock."""
 from copy import deepcopy
+from fastapi import HTTPException
 from datetime import date, datetime, timedelta, timezone
 
 from utils import performance_v3 as process, performance_workflows as flow
@@ -19,6 +20,15 @@ def text(value, label, required=True):
     return flow.text(value, label, 4000)
 
 
+def assessment_number(value, label, low, high):
+    if value in (None, ''):
+        flow.fail(f'Complete {label} before submitting.')
+    try:
+        return float(scoring.number(value, low, high))
+    except HTTPException:
+        flow.fail(f'{label}: enter a number between {low} and {high}.')
+
+
 async def self_assessment(db, user, reference, body):
     process.fields(body, {'expected_version', 'assessment', 'submit'})
     row, employee = await process.record(db, user, reference)
@@ -35,15 +45,36 @@ async def self_assessment(db, user, reference, body):
     if not isinstance(actuals, dict): flow.fail('Provide KPI actuals by identifier')
     goals = {g['id']: g for g in row['section_a_kpis']}
     if set(actuals) - set(goals): flow.fail('Unknown KPI identifier')
+    if submit:
+        for identifier, goal in goals.items():
+            name = goal.get('objective') or 'KPI'
+            entry = actuals.get(identifier) or {}
+            if not isinstance(entry, dict): flow.fail(f'Check the entries for {name}.')
+            for field, label in [('actual', 'My actual'), ('self_score', 'Self-score')]:
+                if entry.get(field) in (None, ''): flow.fail(f'Complete {label} for {name} before submitting.')
     validated = {}
     for identifier, entry in actuals.items():
         process.fields(entry, {'actual', 'self_score', 'evidence', 'documents'})
         item = deepcopy(entry)
-        if 'actual' in item: scoring.kpi_score(goals[identifier], item['actual'])
+        name = goals[identifier].get('objective') or 'KPI'
+        if not submit:
+            item = {key: val for key, val in item.items() if key not in {'actual', 'self_score'} or val not in (None, '')}
+        if 'actual' in item:
+            goal = goals[identifier]
+            if goal['direction'] == 'Binary':
+                if not isinstance(item['actual'], bool): flow.fail(f'Choose Done or Not done for My actual for {name}.')
+            else:
+                assessment_number(item['actual'], f'My actual for {name}', 1 if goal['direction'] == 'Rated' else 0, 3 if goal['direction'] == 'Rated' else 1000000000)
+            try:
+                scoring.kpi_score(goal, item['actual'])
+            except HTTPException as error:
+                detail = error.detail
+                if detail == 'Enter a finite number': detail = 'Ask HR to correct the target or scoring setup for this KPI.'
+                flow.fail(f'{name}: {detail}', error.status_code)
         if 'self_score' in item:
-            item['self_score'] = float(scoring.number(item['self_score'], 1, 3))
+            item['self_score'] = assessment_number(item['self_score'], f'Self-score for {name}', 1, 3)
             if item['self_score'] not in {1.0, 1.5, 2.0, 2.5, 3.0}:
-                flow.fail('Choose a KPI self-score of 1.0, 1.5, 2.0, 2.5 or 3.0')
+                flow.fail(f'Self-score for {name}: choose 1.0, 1.5, 2.0, 2.5 or 3.0.')
         item['evidence'] = text(item.get('evidence'), 'KPI evidence', required=False)
         item['documents'] = await process.evidence(db, user, item.get('documents', []))
         if submit and not {'actual', 'self_score'} <= set(item): flow.fail('Complete every KPI actual and self-rating')
@@ -52,12 +83,12 @@ async def self_assessment(db, user, reference, body):
     values = value.get('values', [])
     if not isinstance(values, list) or len(values) > 5: flow.fail('Provide the five values assessments')
     checked_values = []
-    for entry in values:
+    for index, entry in enumerate(values):
         process.fields(entry, {'score', 'example'})
         value_score = entry.get('score')
         if not submit and value_score in (None, ''): value_score = None
-        else: value_score = float(scoring.number(value_score, 0, 10))
-        checked_values.append({'score': value_score, 'example': text(entry.get('example'), 'value example', required=submit)})
+        else: value_score = assessment_number(value_score, f'{scoring.VALUES[index]} self-score in Section B', 0, 10)
+        checked_values.append({'score': value_score, 'example': text(entry.get('example'), f'{scoring.VALUES[index]} example in Section B', required=submit)})
     if submit and len(checked_values) != 5: flow.fail('Complete all five values')
     accomplishments = value.get('accomplishments', [])
     if not isinstance(accomplishments, list) or len(accomplishments) > 3: flow.fail('Provide up to three accomplishments')
