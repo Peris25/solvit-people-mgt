@@ -66,10 +66,8 @@ async def action_email(db, tenant, event, to, subject, message, link, template_k
         return {'status': 'skipped'}
     address = normalize_email(to)
     claim_id = ObjectId(hashlib.sha256(f'email-event:{tenant}:{event}:{address}'.encode()).hexdigest()[:24])
-    performance_link=urlsplit(link).path=='/performance' and bool(urlsplit(link).query)
-    button_style=' style="display:inline-block;background:#df1834;color:#ffffff;text-decoration:none;padding:13px 20px;border-radius:7px;font-weight:bold;"' if performance_link else ''
-    label='Open review' if performance_link else 'Open in Solvit People'
-    html = ''.join('<p>' + escape(part) + '</p>' for part in message.split('\n\n') if part) + '<p><a href="' + escape(link, quote=True) + '"'+button_style+'>'+label+'</a></p>'
+    from utils.email_content import action_button, action_label
+    html = ''.join('<p>' + escape(part) + '</p>' for part in message.split('\n\n') if part) + action_button(link, action_label(link)) + '<p>The button opens the relevant item in Solvit People. Sign in with your work account if prompted. For questions, contact HR or IT; this is an automated email.</p>'
     claim = {'_id': claim_id, 'tenant_id': tenant, 'event_key': event, 'to': address,
              'subject': subject, 'body_html': html, 'delivery_claim': True, 'template_key': template_key, 'status': 'dispatching',
              'sent_at': datetime.now(timezone.utc).isoformat()}
@@ -118,6 +116,10 @@ async def leave_action(db, employee, row, event):
         subject, message = 'Leave request withdrawn', 'An employee has withdrawn a pending leave request. No approval is required.'
     else:
         return
+    name=employee.get('full_name') or 'Employee'
+    subject=f'{subject}: {name}'
+    details=f"Employee: {name}\n\nLeave type: {row.get('leave_type') or 'See request'}\n\nDates: {row.get('start_date') or 'See request'} to {row.get('end_date') or 'See request'}\n\nDays requested: {row.get('working_days', 'See request')}\n\nStatus: {(row.get('status') or 'See request').replace('_', ' ')}"
+    message=details+'\n\n'+message
     own = await employee_address(db, identity, tenant)
     for address in sorted(set(addresses) - {own}):
         await action_email(db, tenant, key, address, subject, message, link, 'leave.workflow_action')

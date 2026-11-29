@@ -20,26 +20,37 @@ export function ForgotPassword() {
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
+  const [cooldown,setCooldown]=useState(0),[retryAt,setRetryAt]=useState(0);
+  useEffect(()=>{
+    if(!retryAt){setCooldown(0);return undefined;}
+    const update=()=>{const remaining=Math.max(0,Math.ceil((retryAt-Date.now())/1000));setCooldown(remaining);if(!remaining){setRetryAt(0);setError('');}};
+    update();const timer=setInterval(update,1000);window.addEventListener('focus',update);
+    return()=>{clearInterval(timer);window.removeEventListener('focus',update);};
+  },[retryAt]);
   const [error, setError] = useState('');
   const submit = async event => {
-    event.preventDefault(); setBusy(true); setError('');
+    event.preventDefault(); if(busy||cooldown)return;setBusy(true); setError('');
     try {
       const response = await api.forgotPassword(email);
       if (!response.data?.message || response._serverError) throw new Error('Unavailable');
       setSent(true);
-    } catch { setError('Could not request a reset link. Please retry or contact IT.'); }
+    } catch(failure) {
+      if(failure?.response?.status===429){const retry=Number(failure.response.headers?.['retry-after']);const seconds=Number.isFinite(retry)&&retry>0?Math.min(900,Math.ceil(retry)):900;setCooldown(seconds);setRetryAt(Date.now()+seconds*1000);setError('Too many reset requests. Use the email from your most recent request, or wait before requesting another link.');}
+      else setError('Could not confirm the reset request. Check your email first. Please retry or contact IT if needed.');
+    }
     finally { setBusy(false); }
   };
   return <RecoveryPage title="Forgot password?">
-    {sent ? <p role="status">If an eligible account exists, a reset link will be sent to your work email. The link expires in 15 minutes. If it does not arrive, check junk mail or contact IT.</p> : <>
-      <p>Enter the email you use to sign in. We will send a password reset link if your account is eligible.</p>
-      <form onSubmit={submit}>
-        <label htmlFor="recovery-email">Work email</label>
-        <input id="recovery-email" type="email" autoComplete="email" required maxLength={254} value={email} onChange={event => setEmail(event.target.value)} style={inputStyle} disabled={busy} />
-        {error && <p role="alert">{error}</p>}
-        <button disabled={busy} type="submit" style={buttonStyle}>{busy ? 'Requesting...' : 'Send reset link'}</button>
-      </form>
-    </>}
+    {sent && <p role="status">If an eligible account exists, a reset link will be sent to your work email. The link expires in 15 minutes. Check junk mail if it has not arrived. You can request another link below; only the most recently requested link works.</p>}
+    <p>Enter the email you use to sign in. Up to three requests are allowed per email in a 15-minute window: the first request plus two resends.</p>
+    <form onSubmit={submit}>
+      <label htmlFor="recovery-email">Work email</label>
+      <input id="recovery-email" type="email" autoComplete="email" required maxLength={254} value={email} onChange={event=>setEmail(event.target.value)} style={inputStyle} disabled={busy||sent}/>
+      {error && <p role="alert">{error}</p>}
+      {cooldown>0&&<p role="status">Try again in {Math.floor(cooldown/60)}m {cooldown%60}s. The countdown also applies if the shared office connection has reached its limit.</p>}
+      <button disabled={busy||cooldown>0} type="submit" style={buttonStyle}>{busy?'Requesting...':cooldown>0?'Please wait before resending':sent?'Resend reset link':'Send reset link'}</button>
+      {sent&&<button type="button" disabled={busy} onClick={()=>{setSent(false);setEmail('');setError('');}} style={{...buttonStyle,background:'#fff',color:'#191919',border:'1px solid #aaa',marginTop:12}}>Use a different email</button>}
+    </form>
   </RecoveryPage>;
 }
 

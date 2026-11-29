@@ -66,10 +66,46 @@ def test_ineligible_requests_do_not_send_or_expose_accounts(db, monkeypatch, kin
 
 
 def test_cross_worker_email_rate_limit_is_persistent(db):
-    for attempt in range(4):
+    for attempt in range(3):
         response, token, send = issue(db)
-        assert response == recovery.GENERIC
-        assert send.called == (attempt < 3)
+        assert response == recovery.GENERIC and send.called
+    with pytest.raises(HTTPException) as error:
+        issue(db)
+    assert error.value.status_code == 429
+    assert 1 <= int(error.value.headers['Retry-After']) <= 900
+
+
+def test_unknown_and_known_addresses_have_the_same_throttling_policy(db):
+    for address in ['staff@example.com','unknown@example.com']:
+        for attempt in range(3):
+            issue(db,address)
+        with pytest.raises(HTTPException) as error:issue(db,address)
+        assert error.value.status_code == 429
+
+
+def test_office_connection_supports_multiple_employees_and_next_window_reopens(db):
+    from datetime import datetime, timezone
+    start=datetime(2026,11,29,9,0,1,tzinfo=timezone.utc)
+    with patch.object(recovery,'now',return_value=start):
+        for index in range(20):
+            assert run(recovery.request_reset(db,f'colleague{index}@example.com','127.0.0.8'))==recovery.GENERIC
+        for index in range(3):issue(db)
+        with pytest.raises(HTTPException):issue(db)
+    with patch.object(recovery,'now',return_value=start+timedelta(minutes=15)):
+        assert issue(db)[2].called
+
+
+def test_each_resend_replaces_previous_token_and_reset_email_has_button_and_instructions(db):
+    tokens=[]
+    for index in range(3):
+        response,token,send=issue(db);tokens.append(token)
+        html=send.call_args.kwargs['html']
+        assert 'data-solvit-action="button"' in html
+        assert 'most recent request' in html and '15 minutes' in html and 'contact IT' in html
+        assert db.password_resets.docs[0]['token_hash']==recovery.digest(token)
+    assert len(set(tokens))==3
+    for token in tokens[:-1]:
+        with pytest.raises(HTTPException):run(recovery.complete_reset(db,token,'Synthetic-updated-password','127.0.0.8'))
 
 
 def test_delivery_occurs_after_generic_response_and_failure_cannot_enable_link(db):
@@ -162,3 +198,31 @@ def test_two_workers_cannot_consume_the_same_link(db):
     assert sum(isinstance(result, dict) for result in results) == 1
     assert sum(isinstance(result, HTTPException) for result in results) == 1
     assert sum(row.get("event") == "auth.password.reset_completed" for row in db.audit_logs.docs) == 1
+
+
+def test_shared_office_limit_remains_bounded(db):
+    for index in range(recovery.OFFICE_REQUEST_LIMIT):
+        assert run(recovery.request_reset(db,f'person{index}@example.com','office-ip'))==recovery.GENERIC
+    with pytest.raises(HTTPException) as error:
+        run(recovery.request_reset(db,'another@example.com','office-ip'))
+    assert error.value.status_code==429
+
+
+def test_http_throttle_has_retry_header_readable_by_the_portal(db):
+    from server import app
+    from routes import auth_routes
+    from fastapi import FastAPI
+    from starlette.middleware.cors import CORSMiddleware
+    origin='https://portal.example.com'
+    configuration=next(middleware for middleware in app.user_middleware if middleware.cls is CORSMiddleware).kwargs
+    isolated=FastAPI()
+    isolated.add_middleware(CORSMiddleware,**{**configuration,'allow_origins':[origin]})
+    isolated.include_router(auth_routes.router,prefix='/api')
+    with patch.object(auth_routes,'get_db',return_value=db),patch.object(email_service,'send_email',AsyncMock(return_value={'status':'sent'})):
+        client=TestClient(isolated,base_url='https://127.0.0.1')
+        try:
+            for _ in range(3):assert client.post('/api/auth/password/forgot',json={'email':'staff@example.com'},headers={'Origin':origin}).status_code==200
+            response=client.post('/api/auth/password/forgot',json={'email':'staff@example.com'},headers={'Origin':origin})
+            assert response.status_code==429 and response.headers['retry-after']
+            assert 'Retry-After' in response.headers['access-control-expose-headers']
+        finally:client.close()

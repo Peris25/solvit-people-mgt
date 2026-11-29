@@ -79,3 +79,40 @@ test('invalid or expired token leaves a readable error and clears password field
   expect(container.querySelector('#recovery-password').value).toBe('');
   expect(container.querySelector('#recovery-confirmation').value).toBe('');
 });
+
+
+test('the same address can request the initial link and two resends without leaving the page',async()=>{
+ api.forgotPassword.mockResolvedValue({data:{message:'Generic response'}});
+ await act(async()=>root.render(<ForgotPassword/>));
+ await enter('#recovery-email','staff@example.com');await submit();
+ expect(container.querySelector('button[type="submit"]').textContent).toBe('Resend reset link');
+ await submit();await submit();
+ expect(api.forgotPassword).toHaveBeenCalledTimes(3);
+ expect(api.forgotPassword.mock.calls.every(([address])=>address==='staff@example.com')).toBe(true);
+ expect(container.textContent).toContain('most recently requested link');
+});
+
+test('rate limit gives an exact visible wait and re-enables resend when it expires',async()=>{
+ jest.useFakeTimers();
+ try{
+  api.forgotPassword.mockRejectedValue({response:{status:429,headers:{'retry-after':'2'}}});
+  await act(async()=>root.render(<ForgotPassword/>));await enter('#recovery-email','staff@example.com');await submit();
+  expect(container.querySelector('[role="alert"]').textContent).toContain('Too many reset requests');
+  expect(container.textContent).toContain('0m 2s');expect(container.querySelector('button[type="submit"]').disabled).toBe(true);
+  await submit();expect(api.forgotPassword).toHaveBeenCalledTimes(1);
+  await act(async()=>jest.advanceTimersByTime(2000));expect(container.querySelector('button[type="submit"]').disabled).toBe(false);expect(container.querySelector('[role="alert"]')).toBeNull();
+  api.forgotPassword.mockResolvedValue({data:{message:'Generic response'}});await submit();expect(api.forgotPassword).toHaveBeenCalledTimes(2);
+ }finally{jest.useRealTimers();}
+});
+
+
+test('returning from a background tab recalculates the wait from elapsed time',async()=>{
+ jest.useFakeTimers('modern');
+ try{
+  api.forgotPassword.mockRejectedValue({response:{status:429,headers:{'retry-after':'120'}}});
+  await act(async()=>root.render(<ForgotPassword/>));await enter('#recovery-email','staff@example.com');await submit();
+  expect(container.querySelector('button[type="submit"]').disabled).toBe(true);
+  await act(async()=>{jest.setSystemTime(Date.now()+121000);window.dispatchEvent(new Event('focus'));});
+  expect(container.querySelector('button[type="submit"]').disabled).toBe(false);
+ }finally{jest.useRealTimers();}
+});

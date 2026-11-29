@@ -274,7 +274,8 @@ async def leave_preview(db, user, row, action):
         title, message = "Leave withdrawn", "The leave request was withdrawn. No approval is needed."
     else:
         title, message = "Leave pending", "The leave request is awaiting review."
-    return title, message
+    context=f"Employee: {employee.get('full_name') or 'See request'}. Leave: {record.get('leave_type') or 'See request'}. Dates: {record.get('start_date') or 'See request'} to {record.get('end_date') or 'See request'}."
+    return title, context+' '+message
 
 
 async def list_inbox(db, user, *, category=None, kind=None, read_status="all", offset=0, limit=50, personal_only=False, source_rows=None):

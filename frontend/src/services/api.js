@@ -41,8 +41,9 @@ api.interceptors.response.use(
       return Promise.resolve({ data: null, status: 401, _silentAuth: true });
     }
     const mutation=['post','put','patch','delete'].includes(String(error?.config?.method||'').toLowerCase());
+    const recoveryWait=status===429&&/\/auth\/password\/forgot(?:\?|$)/.test(url);
     const sessionGate=['password_change_required','mfa_required'].includes(error?.response?.data?.detail?.code);
-    if(mutation&&error?.code!=='ERR_CANCELED'&&!sessionGate&&status!==401&&(!status||status<500)&&typeof window!=='undefined'){
+    if(mutation&&!recoveryWait&&error?.code!=='ERR_CANCELED'&&!sessionGate&&status!==401&&(!status||status<500)&&typeof window!=='undefined'){
       window.dispatchEvent(new CustomEvent('solvit:server-error',{detail:{message:actionErrorMessage(error)}}));
     }
     if (status >= 500) {

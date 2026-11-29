@@ -76,3 +76,43 @@ def test_template_editor_rejects_blank_template_before_saving():
     with patch.object(email_templates, 'get_current_user', new=AsyncMock(return_value={'role': 'it_admin', 'id': 'synthetic'})), patch.object(email_templates, 'get_db', return_value=database()):
         with pytest.raises(HTTPException) as error: run(email_templates.update_template('synthetic', request))
     assert error.value.status_code == 422
+
+
+from utils.email_content import action_button,style_action_links,action_label
+from utils.email_service import _strip_html,_wrap_solvit_brand
+import pytest
+
+
+def test_legacy_templates_get_buttons_without_changing_link_targets_or_content():
+    content='<p>Review the request for Example colleague.</p><a href="https://portal.example.com/leave?request=one&amp;view=team">Review request</a><a href="mailto:hr@example.com">Contact HR</a>'
+    styled=style_action_links(content)
+    assert 'data-solvit-action="button"' in styled and 'background-color:#df1834' in styled
+    assert 'request=one&amp;view=team' in styled and 'Example colleague' in styled
+    assert '<a href="mailto:hr@example.com">Contact HR</a>' in styled
+    assert style_action_links(styled)==styled
+    assert 'https://portal.example.com/leave?request=one&view=team' in _strip_html(styled)
+
+
+@pytest.mark.parametrize('link',['http://portal.example.com','javascript:alert(1)','https://user:pass@example.com','https://example.com/\nprivate'])
+def test_button_rejects_unsafe_destinations(link):
+    with pytest.raises(ValueError):action_button(link,'Open')
+
+
+def test_reset_button_escapes_content_and_wrapping_is_idempotent():
+    content=action_button('https://portal.example.com/reset-password#token=synthetic','Reset password')
+    assert _wrap_solvit_brand(_wrap_solvit_brand(content))==_wrap_solvit_brand(content)
+    assert 'token=synthetic' in _strip_html(content)
+    assert action_label('https://portal.example.com/leave?request=one')=='View leave request'
+
+
+
+def test_stored_templates_convert_bare_action_placeholders_and_raw_url_labels():
+    from utils.email_content import prepare_action_template
+    context={'platform_link':'https://portal.example.com/performance?review=one&view=self'}
+    body='<p>Please review: {{platform_link}}</p><a href="{{platform_link}}">{{platform_link}}</a>'
+    prepared=service._merge(prepare_action_template(body,context),context)
+    result=style_action_links(prepared)
+    assert result.count('data-solvit-action="button"')==2
+    assert result.count('>Open review</a>')==2
+    assert '<a href="<a' not in result
+    assert 'review=one&amp;view=self' in result

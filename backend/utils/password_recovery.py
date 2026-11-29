@@ -1,6 +1,5 @@
 """One-use email recovery. Raw reset credentials are never persisted or returned."""
 import hashlib
-import html
 import os
 import re
 import secrets
@@ -11,6 +10,10 @@ from fastapi import HTTPException
 from utils.auth import hash_password
 from utils.employee_integrity import email_matches, integrity_write, normalize_email
 from utils.security import validate_password_policy, PASSWORD_HISTORY_KEEP, record_audit
+
+EMAIL_REQUEST_LIMIT = 3
+OFFICE_REQUEST_LIMIT = 100
+WINDOW_SECONDS = 900
 
 GENERIC = {"message": "If an eligible account exists, a password reset link will be sent. Check your work email or contact IT for help."}
 
@@ -43,7 +46,7 @@ async def allowed(db, key, limit):
     # Caller holds the persistent cross-worker integrity lock. Mongo _id is the
     # existing uniqueness constraint; no index or migration is installed here.
     key = "recovery:" + digest(key)
-    bucket = int(now().timestamp()) // 900
+    bucket = int(now().timestamp()) // WINDOW_SECONDS
     row = await db.password_reset_limits.find_one({"_id": key})
     hits = row.get("hits", 0) if row and row.get("bucket") == bucket else 0
     if hits >= limit:
@@ -61,8 +64,9 @@ async def request_reset(db, email, ip, background=None):
     from utils.runtime_controls import outbound_email_enabled
     try:
         async with integrity_write(db):
-            if not await allowed(db, "ip:" + ip, 10) or not await allowed(db, "email:" + email, 3):
-                return dict(GENERIC)
+            if not await allowed(db, "ip:" + ip, OFFICE_REQUEST_LIMIT) or not await allowed(db, "email:" + email, EMAIL_REQUEST_LIMIT):
+                retry_after = WINDOW_SECONDS - int(now().timestamp()) % WINDOW_SECONDS
+                raise HTTPException(429, 'Too many password reset requests. Please wait before requesting another link. Use the link from your most recent request.', headers={'Retry-After': str(retry_after)})
             matches = await email_matches(db.users, "email", email)
             if len(matches) != 1 or matches[0].get("is_active") is False or not origin or not outbound_email_enabled():
                 return dict(GENERIC)
@@ -78,7 +82,9 @@ async def request_reset(db, email, ip, background=None):
             background.add_task(deliver_reset, db, str(user["_id"]), email, token, token_hash, origin, ip)
         else:
             await deliver_reset(db, str(user["_id"]), email, token, token_hash, origin, ip)
-    except Exception:
+    except Exception as error:
+        if isinstance(error, HTTPException) and error.status_code == 429:
+            raise
         # Do not disclose account existence, transport configuration or tokens.
         await record_audit(db, actor_id=None, actor_email=None, event="auth.password.reset_request_unavailable", ip=ip, outcome="failure")
     return dict(GENERIC)
@@ -90,11 +96,16 @@ async def deliver_reset(db, user_id, email, token, token_hash, origin, ip):
     try:
         link = origin + "/reset-password#token=" + token
         from utils.email_service import send_email
-        result = await send_email(db, to=email, subject="Reset your Solvit People password",
-            html='<p>A password reset was requested for your Solvit People account.</p>'
-                 '<p><a href="' + html.escape(link, quote=True) + '">Reset password</a></p>'
-                 '<p>This link expires in 15 minutes and works once. If you did not request it, ignore this email.</p>',
-            template_key="system.password_reset", sensitive=True)
+        from utils.email_content import action_button
+        content = ('<p>Hello,</p><p>We received a request to reset the password for your Solvit People account.</p>'
+                   '<p>Select <strong>Reset password</strong> below to choose a new password, then return to the portal and sign in.</p>'
+                   + action_button(link, 'Reset password') +
+                   '<p>This button expires <strong>15 minutes after the request</strong> and works once. Each new request replaces the previous link. Use the email from your most recent request.</p>'
+                   '<p>You can request a link up to three times per 15-minute window (the first request plus two resends). If you reach the limit, wait for the on-screen countdown.</p>'
+                   '<p>If the button does not open, return to the Solvit People sign-in page and choose Forgot password, or contact IT for help.</p>'
+                   '<p>If you did not request this reset, ignore this email. Your password will remain unchanged unless the reset is completed.</p>')
+        result = await send_email(db, to=email, subject="Reset your Solvit People password", html=content,
+                                  template_key="system.password_reset", sensitive=True)
         await db.password_resets.update_one({"_id": user_id, "token_hash": token_hash},
                                            {"$set": {"enabled": result.get("status") == "sent"}})
         await record_audit(db, actor_id=user_id, actor_email=None,

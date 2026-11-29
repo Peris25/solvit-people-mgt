@@ -76,3 +76,10 @@ test('uncertain server failure never exposes internal diagnostics as an action m
  const error={config:{url:'/private/save',method:'post'},response:{status:500,data:{detail:'PRIVATE_DATABASE_TRACE'}}};
  try{const result=await reject(error);expect(result.status).toBe(500);expect(dispatch.mock.calls[0][0].detail.message).toContain('could not be confirmed');expect(dispatch.mock.calls[0][0].detail.message).not.toContain('PRIVATE');}finally{dispatch.mockRestore();}
 });
+
+
+test('recovery throttle stays with its page countdown instead of leaving a stale global alert',async()=>{
+ const dispatch=jest.spyOn(window,'dispatchEvent');
+ const error={config:{url:'/auth/password/forgot',method:'post'},response:{status:429,headers:{'retry-after':'10'}}};
+ try{await expect(reject(error)).rejects.toBe(error);expect(dispatch).not.toHaveBeenCalled();}finally{dispatch.mockRestore();}
+});

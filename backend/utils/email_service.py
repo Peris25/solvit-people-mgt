@@ -19,8 +19,8 @@ import re
 import smtplib
 import time
 import logging
-from html import escape
-from utils.email_content import content_error
+from html import escape, unescape
+from utils.email_content import content_error, prepare_action_template
 from datetime import datetime, timezone, timedelta
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -71,17 +71,25 @@ def _merge(template: str, ctx: dict) -> str:
 
 
 def _strip_html(html: str) -> str:
-    return re.sub(r"<[^>]+>", "", html or "").strip()
+    # Text-only mail clients need the same destination as the HTML button.
+    def link(match):
+        label=re.sub(r'<[^>]+>', '', match.group(3)).strip()
+        return label+' ('+unescape(match.group(2))+')'
+    html=re.sub(r"<a\b[^>]*href\s*=\s*(['\"])(.*?)\1[^>]*>(.*?)</a>",link,html or '',flags=re.I|re.S)
+    html=re.sub(r'</(?:p|tr|div)>|<br\s*/?>','\n',html,flags=re.I)
+    return unescape(re.sub(r'<[^>]+>', '', html)).strip()
 
 
 def _wrap_solvit_brand(body_html: str) -> str:
     """Wrap rendered template body in a brand-consistent Solvit header/footer."""
+    from utils.email_content import style_action_links
+    body_html = style_action_links(body_html)
     if "<!--solvit-wrapped-->" in body_html:
         return body_html
     return f"""<!--solvit-wrapped-->
 <table cellpadding="0" cellspacing="0" border="0" width="100%" style="background:#F5F5F5;font-family:Barlow,Arial,sans-serif;padding:20px 0;">
   <tr><td align="center">
-    <table cellpadding="0" cellspacing="0" border="0" width="600" style="background:#FFFFFF;border-top:4px solid #FF353F;">
+    <table cellpadding="0" cellspacing="0" border="0" width="600" style="width:100%;max-width:600px;background:#FFFFFF;border-top:4px solid #FF353F;">
       <tr><td style="padding:20px 32px 8px 32px;">
         <span style="font-size:22px;font-weight:900;letter-spacing:-0.04em;color:#191919;">SOLVIT</span>
         <span style="font-size:10px;font-weight:700;letter-spacing:0.2em;color:#FF353F;margin-left:4px;">PEOPLE PLATFORM</span>
@@ -226,7 +234,7 @@ async def send_email(
             return {'status': 'skipped', 'reason': 'missing_email_template', 'message': message}
         if tpl:
             subject = subject or _merge(tpl.get("subject", ""), ctx)
-            html = html or _merge(tpl.get("body", ""), ctx)
+            html = html or _merge(prepare_action_template(tpl.get("body", ""), ctx), ctx)
 
     # Reject empty payloads before the branded header/footer adds visible text.
     # Plain-text callers remain supported with escaped HTML generated from their text.
