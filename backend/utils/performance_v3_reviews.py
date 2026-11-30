@@ -114,17 +114,22 @@ async def self_assessment(db, user, reference, body):
 
 
 async def manager_assessment(db, user, reference, body):
-    process.fields(body, {'expected_version', 'actuals', 'summary', 'submit'})
+    process.fields(body, {'expected_version', 'actuals', 'summary', 'submit', 'late_reason'})
     row, employee = await process.record(db, user, reference)
     version(row, body.get('expected_version'))
     if user.get('employee_id') in process.reference_ids(employee) or not is_direct_report(employee, user) or row['line_manager_id'] not in process.user_employee_aliases(user) or not personal_grant(user, 'M05', write=True):
         flow.fail('Only the assigned line manager may assess this employee', 403)
     if row['status'] != 'Self_Submitted': flow.fail('The employee must submit first', 409)
-    process.check_window(row, 'manager_due_on')
+    late = process.today() > date.fromisoformat(row['manager_due_on'])
+    cutoff = row.get('review_due_on') or row['manager_due_on']
+    if process.today() > date.fromisoformat(cutoff):
+        flow.fail(f'Manager submissions closed on {cutoff}. Contact HR for help.', 409)
+    process.check_window(row, 'review_due_on' if late and row.get('review_due_on') else 'manager_due_on')
     # Manager assessment begins after the employee/peer assessment week.
     if process.today() <= date.fromisoformat(row['self_due_on']): flow.fail('Manager assessment opens in Week 2', 409)
     submit = body.get('submit', True)
     if not isinstance(submit, bool): flow.fail('Invalid submission action')
+    late_reason = text(body.get('late_reason', row.get('late_manager_reason_draft')), 'Reason for late manager assessment', required=submit) if late else ''
     actuals = body.get('actuals')
     goals = {g['id']: g for g in row['section_a_kpis']}
     if not isinstance(actuals, dict) or set(actuals) - set(goals): flow.fail('Provide manager scores by KPI identifier')
@@ -144,6 +149,9 @@ async def manager_assessment(db, user, reference, body):
     result = scoring.weighted_kpi_scores(row['section_a_kpis'], {k: v['score'] for k, v in confirmed.items()}, row.get('group_weights')) if complete else None
     update = {'manager_assessment': {'actuals': confirmed, 'summary': text(body.get('summary'), 'manager summary', required=False), 'scoring_method': 'manager_scores'},
               'section_a_score': result['score'] if result else None, 'section_a_kpi_scores': result['kpi_scores'] if result else {}}
+    if late:
+        if submit: update['late_manager_submission'] = {'reason': late_reason, 'original_due_on': row['manager_due_on'], 'submitted_at': flow.now(), 'submitted_by': user['id']}
+        else: update['late_manager_reason_draft'] = late_reason
     if submit: update.update(status='Manager_Submitted', manager_submitted_at=flow.now())
     saved = await process.save(db, user, row, update, 'manager.submitted' if submit else 'manager.saved')
     if submit: await process.hr_notice(db, saved, 'manager-submitted', 'Performance assessment ready for HR review')

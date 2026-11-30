@@ -126,4 +126,6 @@ async def body(db, notification, recipient_id=None, *, saved_review=None, saved_
         action, timing = 'Open this review in Solvit People to check its current status and the action assigned to you. Contact HR if you need help.', ''
     if row.get('late_self_submission') and (label == 'self-submitted' or label == 'performance.assessment.self'):
         action += ' This self-review was submitted late. Read the recorded reason in the portal.'
+    if row.get('late_manager_submission') and label in {'manager-submitted', 'performance.assessment.manager'}:
+        action += ' The manager submitted after the original deadline. Read the reason in the portal and arrange the remaining steps promptly.'
     return '\n\n'.join(part for part in [greeting, context, action, timing, 'Use the link below to open this review in Solvit People.'] if part)

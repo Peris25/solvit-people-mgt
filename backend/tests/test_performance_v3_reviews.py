@@ -153,3 +153,28 @@ def test_late_permission_never_overwrites_submitted_or_released_reviews():
         with patch.object(process,'record',AsyncMock(return_value=(row,employee))),patch.object(process,'save',AsyncMock()) as save:
             with pytest.raises(HTTPException):run(reviews.self_assessment(db,users['staff'],row['id'],body))
             save.assert_not_awaited()
+
+
+@pytest.mark.parametrize('day,submit,reason,allowed', [
+    (14,True,'',True), (15,True,'',False), (15,True,'   ',False),
+    (15,True,'Employee submitted at the deadline.',True),
+    (28,True,'Approved delayed assessment.',True),
+    (29,True,'Too late.',False), (15,False,'',True),
+])
+def test_late_manager_assessment_has_reason_cutoff_and_hr_notification(day,submit,reason,allowed):
+    db, users = fixture(); employee = db.employees.docs[0]
+    row = {**review(), 'review_due_on':'2026-11-28', 'status':'Self_Submitted', 'self_assessment':self_payload()['assessment']}
+    body = {'expected_version':'original', 'actuals':{'quality':{'score':1.5,'comment':''}}, 'submit':submit, 'late_reason':reason}
+    async def save(db,user,original,update,event): return {**original,**deepcopy(update)}
+    with patch.object(process,'record',AsyncMock(return_value=(row,employee))), patch.object(process,'today',return_value=date(2026,11,day)), patch.object(process,'save',side_effect=save) as saved, patch.object(process,'hr_notice',AsyncMock()) as notice:
+        if not allowed:
+            with pytest.raises(HTTPException): run(reviews.manager_assessment(db,users['manager'],row['id'],body))
+            saved.assert_not_awaited(); notice.assert_not_awaited()
+        else:
+            result = run(reviews.manager_assessment(db,users['manager'],row['id'],body))
+            assert result['status'] == ('Manager_Submitted' if submit else 'Self_Submitted')
+            if day>14 and submit:
+                assert result['late_manager_submission']['reason']==reason
+                assert result['late_manager_submission']['original_due_on']=='2026-11-14'
+            if submit: notice.assert_awaited_once()
+            else: notice.assert_not_awaited()

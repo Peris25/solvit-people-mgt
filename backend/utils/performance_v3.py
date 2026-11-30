@@ -270,6 +270,11 @@ def projection(row, user, employee):
     except (KeyError, TypeError, ValueError):
         result['self_submission_late'] = False
     result['late_self_submit_until'] = row.get('manager_due_on')
+    result['manager_submission_late'] = today().isoformat() > row.get('manager_due_on', '9999-12-31')
+    result['late_manager_submit_until'] = row.get('review_due_on') or row.get('manager_due_on')
+    if hr or manager:
+        for field in ('late_manager_submission', 'late_manager_reason_draft'):
+            if field in row: result[field] = deepcopy(row[field])
     if own and row.get('late_self_reason_draft'):
         result['late_self_reason_draft'] = row['late_self_reason_draft']
     if own or hr:

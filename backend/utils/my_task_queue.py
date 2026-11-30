@@ -80,7 +80,7 @@ async def queue(db,user):
     async def performance():
         if not grant(user,'M05'):return []
         from utils.employee_access import scoped_employee_query
-        from utils import performance_workflows as flow
+        from utils import performance_workflows as flow, performance_v3 as process
         from utils.probation_reviews import applies,prepare
         scope=await scoped_employee_query(db,user,'M05')
         reports=await db.employees.find(scoped({'line_manager_id':{'$in':refs}}),{'id':1,'_id':1}).to_list(None) if refs else []
@@ -107,7 +107,8 @@ async def queue(db,user):
             elif view.get('can_manage'):
                 if view.get('manager_led_probation') and status in {'Draft','Self_Draft','Self_Submitted'} and not row.get('manager_assessment'):
                     title='Complete probation manager assessment';due=row.get('manager_due_on')
-                elif status=='Self_Submitted':title='Complete manager assessment';due=row.get('manager_due_on')
+                elif status=='Self_Submitted':
+                    title='Complete manager assessment (late)' if row.get('workflow_version')==3 and row.get('manager_due_on','9999-12-31') < process.today().isoformat() else 'Complete manager assessment';due=row.get('manager_due_on')
                 elif (status=='HR_Reviewed' or (status=='Manager_Submitted' and row.get('workflow_version')!=3)) and not row.get('review_meeting'):title='Propose review meeting';due=row.get('review_due_on')
                 elif row.get('review_meeting') and not row.get('meeting_completed_at') and row.get('workflow_version') in {1,3}:
                     title='Record probation meeting completion' if view.get('manager_led_probation') else 'Attend review meeting';due=row['review_meeting'].get('scheduled_at')

@@ -314,3 +314,17 @@ test('recorded late reason and submission date are visible on the review',async(
  const note=container.querySelector('[aria-label="Late self-review submission"]');
  expect(note.textContent).toContain('Documented access issue');expect(note.textContent).toContain('2026-11-29');expect(note.textContent).toContain('EAT');
 });
+
+
+test('late manager form requires a reason but still allows draft saving', async () => {
+  await render(<PerformanceV3Review review={review({status:'Self_Submitted', can_manage:true, manager_submission_late:true, late_manager_submit_until:'2099-11-28', self_assessment:{actuals:{quality:{actual:1,self_score:1}},values:[],accomplishments:[]}})} onUpdated={jest.fn()} />);
+  const reason = [...container.querySelectorAll('textarea')].find(input => input.parentElement.textContent.includes('Reason for late manager assessment'));
+  expect(reason.required).toBe(true);
+  expect(container.textContent).toContain('You may submit late until 2099-11-28');
+  await click('Save draft');
+  expect(api.performanceV3Action).toHaveBeenCalledWith('reviews','review','manager',expect.objectContaining({submit:false,late_reason:''}));
+  await change(reason,'Employee submitted on the final day.');
+  await change(container.querySelector('select[aria-label="Manager score for Quality"]'),'1');
+  await click('Submit to HR');
+  expect(api.performanceV3Action).toHaveBeenLastCalledWith('reviews','review','manager',expect.objectContaining({submit:true,late_reason:'Employee submitted on the final day.'}));
+});
