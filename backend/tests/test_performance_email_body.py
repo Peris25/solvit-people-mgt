@@ -109,3 +109,13 @@ def test_authorized_inbox_sender_uses_same_copy_if_it_delivers_first():
     assert db.employees.docs[0]['full_name'] in send.await_args.args[5]
     assert 'as their line manager' in send.await_args.args[5]
     assert send.await_args.args[4]==notice['title']
+
+
+
+def test_late_self_review_email_is_an_hr_follow_up_and_omits_private_reason():
+    db,row,notice=fixture('late-self-submitted','Late self-review submitted with a recorded reason',None)
+    row['late_self_submission']={'reason':'PRIVATE_REASON'}
+    message=run(copy.body(db,notice,saved_review=row))
+    assert 'after the original deadline' in message
+    assert 'assigned line manager' in message
+    assert 'PRIVATE_REASON' not in message

@@ -264,7 +264,14 @@ def projection(row, user, employee):
     own = user.get('employee_id') in reference_ids(employee)
     hr = user.get('role') in flow.HR and not own
     manager = not own and is_direct_report(employee, user) and row.get('line_manager_id') in user_employee_aliases(user)
-    result = {k: deepcopy(row[k]) for k in ('id', 'employee_id', 'cycle_id', 'cycle_type', 'cycle_year', 'workflow_version', 'status', 'version', 'starts_on', 'self_due_on', 'peer_due_on', 'manager_due_on', 'review_due_on', 'section_a_kpis', 'group_weights', 'self_assessment', 'review_meeting', 'meeting_proposal', 'meeting_completed_at', 'ack_due_on', 'acknowledged_at') if k in row}
+    result = {k: deepcopy(row[k]) for k in ('id', 'employee_id', 'cycle_id', 'cycle_type', 'cycle_year', 'workflow_version', 'status', 'version', 'starts_on', 'self_due_on', 'peer_due_on', 'manager_due_on', 'review_due_on', 'section_a_kpis', 'group_weights', 'self_assessment', 'review_meeting', 'meeting_proposal', 'meeting_completed_at', 'ack_due_on', 'acknowledged_at', 'late_self_submission') if k in row}
+    try:
+        result['self_submission_late'] = today() > date.fromisoformat(row['self_due_on'])
+    except (KeyError, TypeError, ValueError):
+        result['self_submission_late'] = False
+    result['late_self_submit_until'] = row.get('manager_due_on')
+    if own and row.get('late_self_reason_draft'):
+        result['late_self_reason_draft'] = row['late_self_reason_draft']
     if own or hr:
         if row.get('kpi_draft_revisions'): result['kpi_draft_revisions']=deepcopy(row['kpi_draft_revisions'])
         if row.get('kpi_revision_note'): result['kpi_revision_note']=row['kpi_revision_note']

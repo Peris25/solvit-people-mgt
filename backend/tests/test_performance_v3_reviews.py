@@ -118,3 +118,38 @@ def test_draft_accepts_blank_numeric_fields_but_preserves_valid_zero():
         body['assessment']['actuals']['quality']={'actual':0,'self_score':3}
         saved=run(reviews.self_assessment(db,users['staff'],row['id'],body))
         assert saved['self_assessment']['actuals']['quality']['actual']==0
+
+
+@pytest.mark.parametrize('day,submit,reason,allowed',[
+    (7,True,'',True),(8,True,'',False),(8,True,'   ',False),
+    (8,True,'I was unable to access the portal.',True),(14,True,'Work travel delayed completion.',True),
+    (15,True,'Work travel delayed completion.',False),(8,False,'',True),
+])
+def test_late_self_review_requires_reason_and_respects_manager_window(day,submit,reason,allowed):
+    db,users=fixture();employee=db.employees.docs[0];row=review();body=self_payload();body.update(submit=submit,late_reason=reason)
+    async def save(db,user,original,update,event):return {**original,**deepcopy(update)}
+    with patch.object(process,'record',AsyncMock(return_value=(row,employee))),patch.object(process,'today',return_value=date(2026,11,day)),patch.object(process,'evidence',AsyncMock(return_value=[])),patch.object(process,'save',side_effect=save) as saved,patch.object(process,'notice',AsyncMock()) as manager_notice,patch.object(process,'hr_notice',AsyncMock()) as hr_notice:
+        if not allowed:
+            with pytest.raises(HTTPException) as error:run(reviews.self_assessment(db,users['staff'],row['id'],body))
+            assert 'late self-review' in error.value.detail.lower()
+            saved.assert_not_awaited();manager_notice.assert_not_awaited();hr_notice.assert_not_awaited()
+        else:
+            result=run(reviews.self_assessment(db,users['staff'],row['id'],body))
+            if day>7 and submit:
+                assert result['late_self_submission']['reason']==reason
+                assert result['late_self_submission']['original_due_on']=='2026-11-07'
+                assert result['late_self_submission']['submitted_by']==users['staff']['id']
+                assert result['status']=='Self_Submitted'
+                manager_notice.assert_awaited_once();hr_notice.assert_awaited_once()
+            else:
+                assert 'late_self_submission' not in result
+                hr_notice.assert_not_awaited()
+
+
+def test_late_permission_never_overwrites_submitted_or_released_reviews():
+    db,users=fixture();employee=db.employees.docs[0]
+    for status in ['Self_Submitted','Manager_Submitted','HR_Reviewed','Released']:
+        row={**review(),'status':status};body=self_payload();body['late_reason']='A late correction'
+        with patch.object(process,'record',AsyncMock(return_value=(row,employee))),patch.object(process,'save',AsyncMock()) as save:
+            with pytest.raises(HTTPException):run(reviews.self_assessment(db,users['staff'],row['id'],body))
+            save.assert_not_awaited()

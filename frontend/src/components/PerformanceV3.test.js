@@ -281,3 +281,36 @@ test('self-review submission identifies the missing numeric field without sendin
  expect(container.querySelector('#self-value-score-0').required).toBe(true);
  await click('Save draft');expect(api.performanceV3Action).toHaveBeenCalledWith('reviews','review','self',expect.objectContaining({submit:false}));
 });
+
+
+const completedSelf=()=>({actuals:{quality:{actual:1,self_score:1}},values:Array(5).fill({score:8,example:'Specific work example'}),accomplishments:['One','Two','Three'],challenge:'Challenge',do_differently:'Improve',support:'Support'});
+
+test('late self-review requires a reason before submitting and sends it with the complete assessment',async()=>{
+ await render(<PerformanceV3Review review={review({can_self_assess:true,self_submission_late:true,late_self_submit_until:'2099-11-14',self_assessment:completedSelf()})} onUpdated={jest.fn()}/>);
+ expect(container.textContent).toContain('You may submit late until 2099-11-14');
+ await click('Submit to line manager');expect(api.performanceV3Action).not.toHaveBeenCalled();
+ expect(container.querySelector('[role="alert"]').textContent).toContain('Reason for late self-review');
+ await change(container.querySelector('[aria-label="Reason for late self-review"]'),'I was unable to access the portal.');
+ await click('Submit to line manager');
+ expect(api.performanceV3Action).toHaveBeenCalledWith('reviews','review','self',expect.objectContaining({submit:true,late_reason:'I was unable to access the portal.'}));
+});
+
+test('late draft can be saved without a submission reason',async()=>{
+ await render(<PerformanceV3Review review={review({can_self_assess:true,self_submission_late:true})} onUpdated={jest.fn()}/>);
+ await click('Save draft');
+ expect(api.performanceV3Action).toHaveBeenCalledWith('reviews','review','self',expect.objectContaining({submit:false,late_reason:''}));
+});
+
+test('review crossing the deadline keeps existing input and reveals the required late reason',async()=>{
+ api.performanceV3Action.mockRejectedValue({response:{data:{detail:'Reason for late self-review is required'}}});
+ await render(<PerformanceV3Review review={review({can_self_assess:true,self_assessment:completedSelf()})} onUpdated={jest.fn()}/>);
+ await click('Submit to line manager');
+ expect(container.querySelector('[aria-label="Reason for late self-review"]')).not.toBeNull();
+ expect(container.querySelector('.pv-self-kpi-table input').value).toBe('1');
+});
+
+test('recorded late reason and submission date are visible on the review',async()=>{
+ await render(<PerformanceV3Review review={review({can_self_assess:false,status:'Self_Submitted',late_self_submission:{reason:'Documented access issue',original_due_on:'2026-11-29',submitted_at:'2026-11-30T07:00:00Z'}})} onUpdated={jest.fn()}/>);
+ const note=container.querySelector('[aria-label="Late self-review submission"]');
+ expect(note.textContent).toContain('Documented access issue');expect(note.textContent).toContain('2026-11-29');expect(note.textContent).toContain('EAT');
+});

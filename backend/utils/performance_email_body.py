@@ -105,6 +105,8 @@ async def body(db, notification, recipient_id=None, *, saved_review=None, saved_
         action, timing = 'The manager assessment is submitted. Open the review, complete the HR checks and arrange the review meeting.', deadline('Meetings and HR release due', row.get('review_due_on'))
     elif label in {'actual-correction', 'company-feedback-corrected'} or 'corrected' in title:
         action, timing = 'HR has updated information in this review. Open the updated assessment and check the changes before continuing.', deadline('Manager assessment due', row.get('manager_due_on'))
+    elif label == 'late-self-submitted':
+        action, timing = 'The employee submitted their self-review after the original deadline. The reason is recorded in the portal. Review it and follow up with the assigned line manager; the normal manager assessment is still required.', deadline('Manager assessment due', row.get('manager_due_on'))
     elif label in {'self-submitted', 'performance.assessment.self'} or 'submitted assessment' in title or ('manager assessment' in title and manager):
         action, timing = 'The employee has submitted their self-review. Review their actual results and self-scores, enter your manager scores and comments, then submit to HR.', deadline('Manager assessment due', row.get('manager_due_on'))
     elif label in {'opened', 'created'} or 'self-assessment' in title or 'self-review' in title:
@@ -122,4 +124,6 @@ async def body(db, notification, recipient_id=None, *, saved_review=None, saved_
             action, timing = 'The manager assessment is outstanding. Complete it in the portal, or follow up with the assigned line manager.', deadline('Manager assessment due', row.get('manager_due_on'))
     else:
         action, timing = 'Open this review in Solvit People to check its current status and the action assigned to you. Contact HR if you need help.', ''
+    if row.get('late_self_submission') and (label == 'self-submitted' or label == 'performance.assessment.self'):
+        action += ' This self-review was submitted late. Read the recorded reason in the portal.'
     return '\n\n'.join(part for part in [greeting, context, action, timing, 'Use the link below to open this review in Solvit People.'] if part)
