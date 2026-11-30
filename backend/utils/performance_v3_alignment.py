@@ -5,6 +5,16 @@ from utils import performance_v3 as process, performance_workflows as flow
 from utils.employee_access import personal_grant
 
 
+def collection_state(window):
+    original = date.fromisoformat(window['self_due_on'])
+    cutoff = max(original, date.fromisoformat(window.get('manager_due_on') or window['self_due_on']))
+    if window.get('ends_on'):
+        cutoff = min(cutoff, date.fromisoformat(window['ends_on']))
+    today = process.today()
+    return {'can_submit': window.get('status') == 'Open' and date.fromisoformat(window['starts_on']) <= today <= cutoff,
+            'is_late': today > original, 'late_submit_until': cutoff.isoformat()}
+
+
 async def windows(db, user):
     grant = personal_grant(user, 'M05')
     employee = await process.self_employee(db, user)
@@ -15,18 +25,20 @@ async def windows(db, user):
         if window.get('status') in {'Archived','Cancelled'}: continue
         identity = process.key('alignment-answer', process.tenant_of(user), window['id'], process.employee_key(employee))
         submitted = bool(await db.survey_responses.find_one({'_id': identity}))
-        result.append({'id': window['id'], 'title': f"{window['cycle_type']} {window['cycle_year']}", 'starts_on': window['starts_on'], 'due_on': window['self_due_on'], 'submitted': submitted})
+        result.append({'id': window['id'], 'title': f"{window['cycle_type']} {window['cycle_year']}", 'starts_on': window['starts_on'], 'due_on': window['self_due_on'], 'submitted': submitted, **collection_state(window)})
     return result
 
 
-async def submit(db, user, reference, answers):
+async def submit(db, user, reference, answers, late_reason=None):
     personal_grant(user, 'M05', write=True)
     employee = await process.self_employee(db, user)
     if not process.enabled(employee): flow.fail('Not eligible to submit', 403)
     window = await process.cycle(db, user, reference)
     participation = await db.performance_reviews.find_one(process.scoped(user, {'employee_id': {'$in': process.reference_ids(employee)}, 'cycle_id': window['id'], 'workflow_version': 3}))
     if not participation: flow.fail('You are not included in this cycle', 403)
-    if window.get('status') != 'Open' or not date.fromisoformat(window['starts_on']) <= process.today() <= date.fromisoformat(window['self_due_on']): flow.fail('Alignment collection is closed', 409)
+    state = collection_state(window)
+    if not state['can_submit']: flow.fail('Alignment collection is closed. Contact HR for help.', 409)
+    reason = flow.text(late_reason, 'Reason for late Alignment Survey submission') if state['is_late'] else None
     from routes.surveys import FTE_ALIGNMENT_QUESTIONS, calc_pillar_score
     if not isinstance(answers, dict) or set(answers) != {q['id'] for q in FTE_ALIGNMENT_QUESTIONS} or any(type(v) is not int or not 1 <= v <= 5 for v in answers.values()): flow.fail('Answer all twelve questions from 1 to 5')
     pillars = [calc_pillar_score(answers, FTE_ALIGNMENT_QUESTIONS, p) for p in (1, 2, 3)]
@@ -37,6 +49,9 @@ async def submit(db, user, reference, answers):
             'line_manager_id': participation['line_manager_id'], 'responses_json': answers,
             'pillar_1_score': pillars[0], 'pillar_2_score': pillars[1], 'pillar_3_score': pillars[2], 'overall_alignment_score': round(sum(pillars) / 3, 2)})
     except DuplicateKeyError: flow.fail('Your Alignment Survey was already submitted', 409)
+    # Keep identifiable late reasons out of anonymous survey responses and reports.
+    if reason:
+        await flow.audit(db, user, 'performance.v3.alignment.late', {'id': window['id']}, reason=reason, original_due_on=window['self_due_on'])
     await flow.audit(db, user, 'performance.v3.alignment.completed', {'id': window['id']})
     return {'status': 'Submitted'}
 
@@ -45,7 +60,7 @@ async def report(db, user, reference):
     grant = personal_grant(user, 'M05')
     window = await process.cycle(db, user, reference)
     if window.get('workflow_version') != 3: flow.fail('Choose a V3 cycle', 409)
-    if process.today() <= date.fromisoformat(window['self_due_on']): flow.fail('Results are unavailable while the survey is open', 409)
+    if process.today() <= date.fromisoformat(collection_state(window)['late_submit_until']): flow.fail('Results are unavailable while the survey is open', 409)
     hr = user.get('role') in flow.HR
     if not hr and grant.get('scope') not in {'own_team', 'own_reports'} and user.get('role') not in {'line_manager', 'general_manager', 'it_admin'}:
         flow.fail('Manager or HR reporting permission required', 403)

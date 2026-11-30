@@ -129,11 +129,10 @@ async def queue(db,user):
             raw=await db.performance_peer_tasks.find_one(process.scoped(user,{'id':row['id']}))
             cycle=await process.cycle(db,user,row['cycle_id'])
             if current(raw or {},cycle.get('starts_on')):result.append(item('peer',row,'Complete confidential peer review (late)' if row.get('is_late') else 'Complete confidential peer review',route('/performance','peer',row['id']),row.get('late_submit_until') if row.get('is_late') else row.get('due_on'),subject=row.get('employee_name'),description=f"Original deadline: {row.get('due_on')}. A late-submission reason is required." if row.get('is_late') else ''))
-        today=process.today().isoformat()
         for row in surveys:
-            if row.get('submitted') or not row.get('starts_on','z')<=today<=row.get('due_on',''):continue
+            if row.get('submitted') or not row.get('can_submit'):continue
             cycle=await process.cycle(db,user,row['id'])
-            if cycle.get('status')=='Open' and current(cycle,cycle.get('starts_on')):result.append(item('alignment',row,'Complete Alignment Survey',route('/performance','alignment',row['id']),row.get('due_on')))
+            if cycle.get('status')=='Open' and current(cycle,cycle.get('starts_on')):result.append(item('alignment',row,'Complete Alignment Survey',route('/performance','alignment',row['id']),row.get('late_submit_until') if row.get('is_late') else row.get('due_on')))
         return result
 
     async def checklists():

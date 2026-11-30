@@ -118,7 +118,7 @@ def test_alignment_reuses_surveys_is_anonymous_and_needs_three_responses():
         with pytest.raises(HTTPException): run(alignment.submit(db, users['staff'], cycle['id'], answers))
     stored = db.survey_responses.docs[0]
     assert not {'respondent_id', 'subject_id', 'employee_id', 'submitted_at'} & set(stored)
-    with patch.object(process, 'today', return_value=date(2026, 12, 7)):
+    with patch.object(process, 'today', return_value=date(2026, 12, 14)):
         assert run(alignment.report(db, users['hr'], cycle['id']))['score'] is None
 
 
@@ -127,3 +127,25 @@ def test_non_hr_cannot_prepare_cycles_or_read_hr_tracker(actor):
     db, users = fixture()
     with pytest.raises(HTTPException): run(admin.dashboard(db, users[actor]))
     with pytest.raises(HTTPException): run(process.create_cycle(db, users[actor], {}))
+
+
+def test_alignment_late_reason_and_cutoff_keep_answers_anonymous():
+    db, users, cycle, row = configured()
+    from routes.surveys import FTE_ALIGNMENT_QUESTIONS
+    answers = {q['id']: 4 for q in FTE_ALIGNMENT_QUESTIONS}
+    with patch.object(process, 'today', return_value=date(2026, 12, 13)):
+        window = run(alignment.windows(db, users['staff']))[0]
+        assert window['is_late'] and window['can_submit']
+        with pytest.raises(HTTPException):
+            run(alignment.submit(db, users['staff'], cycle['id'], answers, ' '))
+        assert not db.survey_responses.docs
+        assert run(alignment.submit(db, users['staff'], cycle['id'], answers, 'Approved late completion'))['status'] == 'Submitted'
+        assert 'Approved late completion' not in str(db.survey_responses.docs)
+        with pytest.raises(HTTPException):
+            run(alignment.submit(db, users['staff'], cycle['id'], answers, 'Second attempt'))
+        with pytest.raises(HTTPException):
+            run(alignment.report(db, users['hr'], cycle['id']))
+    with patch.object(process, 'today', return_value=date(2026, 12, 14)):
+        assert not run(alignment.windows(db, users['staff']))[0]['can_submit']
+        with pytest.raises(HTTPException):
+            run(alignment.submit(db, users['staff'], cycle['id'], answers, 'Too late'))

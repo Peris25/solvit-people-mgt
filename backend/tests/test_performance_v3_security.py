@@ -138,6 +138,6 @@ def test_partial_cycle_is_not_published_as_company_talent_density():
     for _ in range(3):
         run(db.survey_responses.insert_one({'tenant_id': 'solvit', 'cycle_id': cycle['id'], 'performance_workflow_version': 3,
             'overall_alignment_score': 100, 'line_manager_id': 'manager'}))
-    with patch.object(process, 'today', return_value=date(2026, 12, 7)):
+    with patch.object(process, 'today', return_value=date(2026, 12, 14)):
         result = run(alignment.report(db, users['hr'], cycle['id']))
     assert result['score'] == 100 and 'talent_density' not in result

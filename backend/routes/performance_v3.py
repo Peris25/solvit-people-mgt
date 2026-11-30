@@ -51,7 +51,7 @@ async def mutate(kind: str, reference: str, action: str, request: Request, backg
         elif kind == 'cycles' and action == 'archive': result = await process.archive(db, user, reference, body)
         elif kind == 'cycles' and action == 'feedback': result = await admin.company_feedback(db, user, reference, body)
         elif kind == 'cycles' and action == 'alignment':
-            process.fields(body, {'answers'}); result = await alignment.submit(db, user, reference, body.get('answers'))
+            process.fields(body, {'answers', 'late_reason'}); result = await alignment.submit(db, user, reference, body.get('answers'), body.get('late_reason'))
         elif kind == 'peers' and action == 'submit': result = await peers.submit(db, user, reference, body)
         elif kind == 'peers' and action == 'choose': result = await peers.choose(db, user, reference, body)
         elif kind == 'peers' and action == 'remove': result = await peers.remove(db, user, reference, body)
