@@ -23,7 +23,7 @@ def approved(db,user):
 def test_reference_catalogue_is_read_only_and_does_not_modify_employees():
     db,users=fixture(); before=deepcopy(db.employees.docs)
     rows=run(service.listing(db,users['hr']))['roles']
-    assert len(rows)==13 and sum(len(r['goals']) for r in rows)==99
+    assert len(rows)==13 and sum(len(r['goals']) for r in rows)==101
     assert all(row['status']=='Draft' and row['version'] is None for row in rows)
     assert db.employees.docs==before and not db.system_settings.docs
 
