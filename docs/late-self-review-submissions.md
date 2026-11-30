@@ -2,7 +2,7 @@
 
 30 November 2026
 
-Outstanding V3 self-reviews in Self_Draft may be submitted after the employee deadline through the saved manager assessment deadline, inclusive, using Nairobi dates. For the active 23 November cycle, that means 30 November through 6 December. Earlier-than-start requests remain blocked. Manager, peer, survey and release deadlines are unchanged.
+Outstanding V3 self-reviews in Self_Draft may be submitted after the employee deadline through the saved manager assessment deadline, inclusive, using Nairobi dates. For the active 23 November cycle, that means 30 November through 6 December. Earlier-than-start requests remain blocked. Original deadlines remain recorded. Late peer-review rules are documented in late-peer-review-submissions.md; survey and release deadlines are unchanged.
 
 A final late submission requires a nonblank reason. The employee can save incomplete work and the reason as a private draft during this window. Successful submission stores the original deadline, submission timestamp, actor and reason on the existing review; the existing version check and audit record still apply. No existing reviews are bulk edited or resubmitted.
 

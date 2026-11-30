@@ -69,3 +69,36 @@ test('a server response without submission confirmation keeps the review open', 
   expect(container.querySelector('[role="status"]')).toBeNull();
   expect(container.querySelector('[aria-label="Colleague to review"]').value).toBe('one');
 });
+
+
+test('late peer review requires a reason, permits drafts, and submits the reason with completed ratings',async()=>{
+ const peers=['one','two','three','four','five'].map(id=>({...task(id,id),is_late:true,late_submit_until:'2099-11-14'}));
+ api.getPerformanceV3Tasks.mockResolvedValue(data(peers));await render();
+ await change(container.querySelector('[aria-label="Colleague to review"]'),'one');
+ expect(container.textContent).toContain('Late feedback is accepted until 2099-11-14');
+ await act(async()=>[...container.querySelectorAll('button')].find(button=>button.textContent==='Save draft').click());
+ expect(api.performanceV3Action).toHaveBeenCalledWith('peers','one','draft',expect.objectContaining({late_reason:''}));
+ for(const radio of container.querySelectorAll('input[type="radio"][value="8"]'))await act(async()=>radio.click());
+ const relationshipSelects=[...container.querySelectorAll('select')];await change(relationshipSelects[relationshipSelects.length-1],'10');
+ api.performanceV3Action.mockClear();
+ await act(async()=>container.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+ expect(api.performanceV3Action).not.toHaveBeenCalled();expect(container.querySelector('[role="alert"]').textContent).toContain('Enter a reason');
+ await change(container.querySelector('[aria-label="Reason for late peer review"]'),'Portal access was unavailable.');
+ await act(async()=>container.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+ expect(api.performanceV3Action).toHaveBeenCalledWith('peers','one','submit',expect.objectContaining({scores:[8,8,8,8,8],late_reason:'Portal access was unavailable.'}));
+});
+
+test('initial cycle selection prefers a cycle with available colleagues',async()=>{
+ api.getPerformanceV3Tasks.mockResolvedValue({data:{peers:[],peer_questions:[],peer_choices:[{cycle_id:'old',cycle_title:'Old cycle',employee_id:'old-person',review_id:null,unavailable_reason:'The deadline has passed'},{cycle_id:'current',cycle_title:'Current cycle',employee_id:'current-person',review_id:'current-review',employee_name:'Current colleague'}]}});
+ await render();expect(container.querySelector('select').value).toBe('current');
+ expect(container.querySelector('[aria-label="Add colleague to review"]').textContent).toContain('Current colleague');
+});
+
+test('a peer form crossing the deadline reveals the reason without clearing selected ratings',async()=>{
+ await render();await change(container.querySelector('[aria-label="Colleague to review"]'),'one');
+ await act(async()=>container.querySelector('[aria-label="Integrity: 9 out of 10"]').click());
+ api.performanceV3Action.mockRejectedValue({response:{data:{detail:'Reason for late peer review is required'}}});
+ await act(async()=>container.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+ expect(container.querySelector('[aria-label="Reason for late peer review"]')).not.toBeNull();
+ expect(container.querySelector('[aria-label="Integrity: 9 out of 10"]').checked).toBe(true);
+});

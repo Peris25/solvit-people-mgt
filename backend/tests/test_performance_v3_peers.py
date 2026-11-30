@@ -60,3 +60,31 @@ def test_foreign_tenant_cannot_read_assignments():
     with pytest.raises(HTTPException):
         run(peers.submit(db, {**users['other'], 'tenant_id': 'foreign'}, 'task', payload()))
     assert not db.performance_peer_responses.docs
+
+
+@pytest.mark.parametrize('reason,allowed',[('',False),('   ',False),('I was unable to access the portal.',True)])
+def test_late_peer_reason_is_required_and_never_enters_anonymous_response(reason,allowed):
+    db,users=configured()
+    db.performance_reviews.docs[0].update(peer_due_on='2026-11-07',manager_due_on='2026-11-14')
+    body={**payload(),'late_reason':reason}
+    with patch.object(process,'cycle',AsyncMock(return_value={'status':'Open','starts_on':'2026-11-01','manager_due_on':'2026-11-14'})),patch.object(process,'today',return_value=date(2026,11,8)):
+        if not allowed:
+            with pytest.raises(HTTPException) as error:run(peers.submit(db,users['other'],'task',body))
+            assert 'Reason for late peer review' in error.value.detail
+            assert not db.performance_peer_responses.docs and db.performance_peer_tasks.docs[0]['status']=='Assigned'
+        else:
+            assert run(peers.submit(db,users['other'],'task',body))['status']=='Submitted'
+            task=db.performance_peer_tasks.docs[0]
+            assert task['late_submission']['reason']==reason
+            response=db.performance_peer_responses.docs[0]
+            assert not {'late_reason','late_submission','reviewer_employee_id','submitted_at'} & set(response)
+            with pytest.raises(HTTPException):run(peers.submit(db,users['other'],'task',body))
+            assert len(db.performance_peer_responses.docs)==1
+
+
+def test_finalized_results_never_reopen_for_late_peer_feedback():
+    db,users=configured();db.performance_reviews.docs[0].update(peer_due_on='2026-11-07',manager_due_on='2026-11-14',peer_summary={'response_count':3})
+    with patch.object(process,'cycle',AsyncMock(return_value={'status':'Open','starts_on':'2026-11-01','manager_due_on':'2026-11-14'})),patch.object(process,'today',return_value=date(2026,11,8)):
+        for action,body in [(peers.start,{}),(peers.draft,{}),(peers.submit,{**payload(),'late_reason':'A late request'})]:
+            with pytest.raises(HTTPException):run(action(db,users['other'],'task',body))
+    assert not db.performance_peer_responses.docs
