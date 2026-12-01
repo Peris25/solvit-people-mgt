@@ -39,6 +39,24 @@ async def alignment_report(reference: str, request: Request):
     return await alignment.report(get_db(), await get_current_user(request), reference)
 
 
+@router.get('/reviews/{reference}/saved-drafts')
+async def saved_drafts(reference: str, request: Request):
+    user = await get_current_user(request); db = get_db()
+    row, employee = await process.record(db, user, reference, self_service=True)
+    snapshots = await db.removed_employee_records.find(process.scoped(user, {'source_collection':'performance_reviews', 'original.id':row['id']})).sort('created_at', -1).to_list(20)
+    result = []
+    for snapshot in snapshots:
+        original = snapshot.get('original') or {}
+        if original.get('employee_id') not in process.reference_ids(employee): continue
+        if original.get('self_assessment'):
+            result.append({'recorded_at':snapshot.get('created_at'), 'assessment':original['self_assessment'], 'goals':original.get('section_a_kpis') or []})
+    audits = await db.audit_logs.find(process.scoped(user, {'entity_id':row['id'], 'event':{'$in':['performance.v3.self.saved','performance.v3.self.submitted']}, 'metadata.before_self_assessment':{'$exists':True}})).sort('timestamp', -1).to_list(20)
+    for audit in audits:
+        if audit.get('metadata',{}).get('before_self_assessment'):
+            result.append({'recorded_at':audit.get('timestamp'), 'assessment':audit['metadata']['before_self_assessment'], 'goals':row.get('section_a_kpis') or []})
+    return {'drafts':result}
+
+
 @router.post('/{kind}/{reference}/{action}')
 async def mutate(kind: str, reference: str, action: str, request: Request, background_tasks: BackgroundTasks):
     user = await get_current_user(request); db = get_db(); body = await request.json()

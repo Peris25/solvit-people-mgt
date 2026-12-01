@@ -328,3 +328,14 @@ test('late manager form requires a reason but still allows draft saving', async 
   await click('Submit to HR');
   expect(api.performanceV3Action).toHaveBeenLastCalledWith('reviews','review','manager',expect.objectContaining({submit:true,late_reason:'Employee submitted on the final day.'}));
 });
+
+
+test('viewing saved drafts preserves current form answers', async () => {
+  api.getMySavedReviewDrafts.mockResolvedValue({data:{drafts:[{recorded_at:'2026-12-01T10:00:00Z',goals:[],assessment:{support:'Earlier saved support'}}]}});
+  await render(<PerformanceV3Review review={review({can_self_assess:true,self_assessment:{actuals:{},values:[],accomplishments:[],support:'Current support answer'}})} onUpdated={jest.fn()} />);
+  await click('Show previous saved drafts');
+  expect(api.getMySavedReviewDrafts).toHaveBeenCalledWith('review');
+  expect(container.textContent).toContain('Earlier saved support');
+  expect([...container.querySelectorAll('textarea')].some(input=>input.value==='Current support answer')).toBe(true);
+  expect(api.performanceV3Action).not.toHaveBeenCalled();
+});

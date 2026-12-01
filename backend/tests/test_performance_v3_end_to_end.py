@@ -189,3 +189,16 @@ def test_replacing_saved_self_draft_keeps_previous_answers_in_audit_history():
     audit=next(a for a in db.audit_logs.docs if a['event']=='performance.v3.self.saved')
     assert audit['metadata']['before_self_assessment']==before
     assert audit['metadata']['before_version']
+
+
+def test_saved_draft_endpoint_is_owner_only_and_never_exposes_another_review():
+    from routes import performance_v3 as route
+    from unittest.mock import AsyncMock
+    db,users,cycle,row=configured()
+    db.removed_employee_records=Collection([{'tenant_id':'solvit','source_collection':'performance_reviews','original':{**deepcopy(row),'self_assessment':{'support':'Synthetic saved support'}},'created_at':'2026-12-01T10:00:00Z'}])
+    with patch.object(route,'get_db',return_value=db),patch.object(route,'get_current_user',AsyncMock(return_value=users['staff'])):
+        result=run(route.saved_drafts(row['id'],None))
+        assert result['drafts'][0]['assessment']['support']=='Synthetic saved support'
+    for actor in ('other','hr','manager'):
+        with patch.object(route,'get_db',return_value=db),patch.object(route,'get_current_user',AsyncMock(return_value=users[actor])):
+            with pytest.raises(HTTPException):run(route.saved_drafts(row['id'],None))

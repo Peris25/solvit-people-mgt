@@ -179,7 +179,7 @@ async def health():
                              "employee_kpi_scope": getattr(app.state, "kpi_scope_correction", {"status": "pending"}),
                              "approved_growth_kpis": getattr(app.state, "growth_kpi_correction", {"status": "pending"}),
                              "approved_hr_kpis": getattr(app.state, "hr_kpi_correction", {"status": "pending"}),
-                             "hr_draft_recovery": getattr(app.state, "hr_draft_recovery", {"status": "pending"})}}
+                             "hr_draft_recovery": getattr(app.state, "hr_draft_recovery", {}).get("status", "pending")}}
 
 
 SESSION_EXEMPT_ENDPOINTS.add(health)

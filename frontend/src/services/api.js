@@ -525,3 +525,5 @@ export const getPerformanceHandoffs = scorecard => api.get('/compensation/perfor
 export const getPerformanceV3AlignmentReport = id => api.get(`/performance/v3/cycles/${encodeURIComponent(id)}/alignment`);
 export const performanceV3Action = (kind, id, action, data) => api.post(`/performance/v3/${kind}/${encodeURIComponent(id)}/${action}`, data);
 export const saveRoleKpis = (id, data) => api.put(`/performance/role-kpi-library/${encodeURIComponent(id)}`, data);
+
+export const getMySavedReviewDrafts = id => api.get(`/performance/v3/reviews/${encodeURIComponent(id)}/saved-drafts`);
