@@ -179,3 +179,13 @@ def test_personal_review_scope_still_respects_explicit_write_revocation():
     with patch.dict(RUNTIME_OVERRIDES, {('M05','employee'):{'level':'Read','scope':'own_record'}}):
         with pytest.raises(HTTPException) as error:run(process.record(db,users['staff'],row['id'],self_service=True))
         assert error.value.status_code==403
+
+
+def test_replacing_saved_self_draft_keeps_previous_answers_in_audit_history():
+    db,users,cycle,row=configured()
+    row['self_assessment']={'actuals':{'old':{'actual':12}},'support':'Previously saved answer'}
+    before=deepcopy(row['self_assessment'])
+    run(process.save(db,users['staff'],row,{'self_assessment':{'actuals':{}}},'self.saved'))
+    audit=next(a for a in db.audit_logs.docs if a['event']=='performance.v3.self.saved')
+    assert audit['metadata']['before_self_assessment']==before
+    assert audit['metadata']['before_version']

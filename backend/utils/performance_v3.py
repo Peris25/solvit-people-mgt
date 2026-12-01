@@ -197,7 +197,12 @@ async def hr_notice(db, row, event, title):
 
 
 async def save(db, user, row, update, event):
-    await flow.audit(db, user, 'performance.v3.' + event, row, employee_id=row.get('employee_id'), changed_fields=sorted(update))
+    metadata = {'employee_id': row.get('employee_id'), 'changed_fields': sorted(update)}
+    if event in {'self.saved', 'self.submitted'}:
+        # Retain the previous saved draft before replacing it, including a blank save.
+        metadata['before_self_assessment'] = deepcopy(row.get('self_assessment'))
+        metadata['before_version'] = row.get('version')
+    await flow.audit(db, user, 'performance.v3.' + event, row, **metadata)
     result = await db.performance_reviews.update_one({'_id': row['_id'], 'version': row.get('version')}, {'$set': {**update, 'version': str(uuid.uuid4()), 'updated_at': flow.now()}})
     if not result.modified_count: flow.fail('This review changed. Reload before saving.', 409)
     return await db.performance_reviews.find_one({'_id': row['_id']})

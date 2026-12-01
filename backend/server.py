@@ -178,7 +178,8 @@ async def health():
             "data_updates": {"approved_finance_weights": getattr(app.state, "finance_weight_correction", "pending"),
                              "employee_kpi_scope": getattr(app.state, "kpi_scope_correction", {"status": "pending"}),
                              "approved_growth_kpis": getattr(app.state, "growth_kpi_correction", {"status": "pending"}),
-                             "approved_hr_kpis": getattr(app.state, "hr_kpi_correction", {"status": "pending"})}}
+                             "approved_hr_kpis": getattr(app.state, "hr_kpi_correction", {"status": "pending"}),
+                             "hr_draft_recovery": getattr(app.state, "hr_draft_recovery", {"status": "pending"})}}
 
 
 SESSION_EXEMPT_ENDPOINTS.add(health)
@@ -220,6 +221,8 @@ async def startup():
     app.state.growth_kpi_correction = await correct_approved_growth_kpis(db)
     from utils.approved_hr_kpi_correction import run as correct_approved_hr_kpis
     app.state.hr_kpi_correction = await correct_approved_hr_kpis(db)
+    from utils.hr_draft_recovery import run as recover_hr_draft
+    app.state.hr_draft_recovery = await recover_hr_draft(db)
     # Start automation engine
     await automation_engine.start(db)
     # Start reminder engine (registers cron jobs for all enabled rules)
