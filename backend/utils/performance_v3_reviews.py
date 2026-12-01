@@ -31,7 +31,7 @@ def assessment_number(value, label, low, high):
 
 async def self_assessment(db, user, reference, body):
     process.fields(body, {'expected_version', 'assessment', 'submit', 'late_reason'})
-    row, employee = await process.record(db, user, reference)
+    row, employee = await process.record(db, user, reference, self_service=True)
     version(row, body.get('expected_version'))
     if user.get('employee_id') not in process.reference_ids(employee) or not personal_grant(user, 'M05', write=True):
         flow.fail('Only the employee may complete this self-assessment', 403)

@@ -149,3 +149,33 @@ def test_alignment_late_reason_and_cutoff_keep_answers_anonymous():
         assert not run(alignment.windows(db, users['staff']))[0]['can_submit']
         with pytest.raises(HTTPException):
             run(alignment.submit(db, users['staff'], cycle['id'], answers, 'Too late'))
+
+
+def test_personal_review_save_accepts_verified_storage_alias_without_widening_team_access():
+    from utils import performance_workflows as flow
+    from utils.access_matrix import RUNTIME_OVERRIDES
+    db, users, cycle, row = configured()
+    staff = db.employees.docs[0]
+    actor = {**users['staff'], 'role':'hr_admin', 'employee_id':str(staff['_id'])}
+    with patch.dict(RUNTIME_OVERRIDES, {('M05','hr_admin'):{'level':'Manage','scope':'own_team'}}), patch.object(process,'today',return_value=date(2026,12,7)):
+        # Reproduces the general-record denial even though personal ownership is valid.
+        with pytest.raises(HTTPException) as error:
+            run(flow.record(db,actor,row['id']))
+        assert error.value.status_code==403
+        body={'expected_version':row['version'],'assessment':assessment(row),'submit':False,'late_reason':'Delayed completion'}
+        saved=run(reviews.self_assessment(db,actor,row['id'],body))
+        assert saved['status']=='Self_Draft'
+        body.update(expected_version=saved['version'],submit=True)
+        saved=run(reviews.self_assessment(db,actor,row['id'],body))
+        assert saved['status']=='Self_Submitted'
+        # The dedicated owner path never grants HR or a manager self-scoring of somebody else.
+        for stranger in (users['other'],users['hr'],users['manager']):
+            with pytest.raises(HTTPException):run(process.record(db,stranger,row['id'],self_service=True))
+
+
+def test_personal_review_scope_still_respects_explicit_write_revocation():
+    from utils.access_matrix import RUNTIME_OVERRIDES
+    db, users, cycle, row = configured()
+    with patch.dict(RUNTIME_OVERRIDES, {('M05','employee'):{'level':'Read','scope':'own_record'}}):
+        with pytest.raises(HTTPException) as error:run(process.record(db,users['staff'],row['id'],self_service=True))
+        assert error.value.status_code==403

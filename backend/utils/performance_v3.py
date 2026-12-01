@@ -318,8 +318,20 @@ def projection(row, user, employee):
     return result
 
 
-async def record(db, user, reference):
-    row, employee = await flow.record(db, user, reference)
+async def record(db, user, reference, self_service=False):
+    if self_service:
+        # Self-assessment is personal work, independent of HR/team record scope.
+        # Keep explicit write revocations, canonical account resolution and tenant
+        # checks; never derive ownership from the request or review display data.
+        personal_grant(user, 'M05', write=True)
+        employee = await self_employee(db, user)
+        row = await find_linked_record(db.performance_reviews, reference, user)
+        if row.get('employee_id') not in reference_ids(employee):
+            flow.fail('Only the employee may complete this self-assessment', 403)
+        if flow.restricted(employee.get('board_only')):
+            flow.fail('Board-led reviews are administered through the existing Board process', 403)
+    else:
+        row, employee = await flow.record(db, user, reference)
     if row.get('workflow_version') != 3: flow.fail('Use the original workflow for this earlier review', 409)
     return row, employee
 
