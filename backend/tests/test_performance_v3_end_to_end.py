@@ -202,3 +202,31 @@ def test_saved_draft_endpoint_is_owner_only_and_never_exposes_another_review():
     for actor in ('other','hr','manager'):
         with patch.object(route,'get_db',return_value=db),patch.object(route,'get_current_user',AsyncMock(return_value=users[actor])):
             with pytest.raises(HTTPException):run(route.saved_drafts(row['id'],None))
+
+
+def test_executive_assigned_manager_can_open_score_and_submit_direct_report_review_only():
+    from utils import performance_workflows as flow
+    db,users,cycle,row=configured()
+    actor={**users['manager'],'role':'executive'}
+    with patch.object(process,'today',return_value=date(2026,11,30)):
+        run(reviews.self_assessment(db,users['staff'],row['id'],{'expected_version':row['version'],'assessment':assessment(row),'submit':True}))
+    row=db.performance_reviews.docs[0]
+    loaded,employee=run(flow.record(db,actor,row['id']))
+    visible=flow.projection(loaded,actor,employee)
+    assert visible['can_manage'] and not visible['can_hr_review']
+    assert 'peer_summary' not in visible and 'overall_score' not in visible
+    with patch.object(process,'today',return_value=date(2026,12,7)):
+        result=run(reviews.manager_assessment(db,actor,row['id'],{'expected_version':row['version'],'actuals':{g['id']:{'score':1,'comment':''} for g in row['section_a_kpis']},'submit':True}))
+        assert result['status']=='Manager_Submitted'
+        with pytest.raises(HTTPException):run(reviews.compile_review(db,actor,row['id'],{'expected_version':result['version'],'summary':'Not an HR approver'}))
+    other={**deepcopy(row),'_id':process.key('unrelated-executive-review'),'id':'unrelated-review','employee_id':'other'}
+    db.performance_reviews.docs.append(other)
+    with pytest.raises(HTTPException):run(flow.record(db,actor,other['id']))
+
+
+@pytest.mark.parametrize('override',[None,{'level':'Read','scope':'own_team'}])
+def test_executive_manager_write_permissions_respect_explicit_override(override):
+    from utils.access_matrix import RUNTIME_OVERRIDES
+    from utils.employee_access import personal_grant
+    with patch.dict(RUNTIME_OVERRIDES,{('M05','executive'):override}):
+        with pytest.raises(HTTPException):personal_grant({'role':'executive','employee_id':'manager'},'M05',write=True)

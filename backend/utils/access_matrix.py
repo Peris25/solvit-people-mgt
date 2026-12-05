@@ -81,7 +81,7 @@ ACCESS_MATRIX = {
         "finance":      None,
         "employee":     _level("Manage", "own_record"),  # Own goals/self-assessment only; stage guards enforce this.
         "solver":       None,
-        "executive":    _level("Read",   "aggregate"),
+        "executive":    _level("Manage", "own_team"),
     },
     "M06": {  # Alignment Survey Engine
         "hr_admin":     _level("Full"),

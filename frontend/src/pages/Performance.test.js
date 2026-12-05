@@ -242,3 +242,17 @@ test('cancel deletion leaves review intact without calling API',async()=>{
  await render(<Performance/>);await click('Delete draft');await click('Cancel');
  expect(deleteDraftReviews).not.toHaveBeenCalled();expect(container.textContent).toContain('Synthetic Employee');
 });
+
+
+test('executive assigned manager gets a clear assessment entry and opens the score form', async () => {
+  useAuth.mockReturnValue({user:{role:'executive',employee_id:'md'}});
+  const row=review({id:'manager-review',employee_id:'direct-report',employee_name:'Synthetic Direct Report',workflow_version:3,status:'Self_Submitted',cycle_type:'Year_End',cycle_year:2026,can_manage:true,can_hr_review:false,section_a_kpis:[],self_assessment:{actuals:{},values:[],accomplishments:[]},manager_due_on:'2026-12-06'});
+  api.getReviews.mockResolvedValue({data:[row]});api.getReview.mockResolvedValue({data:row});
+  await render(<Performance/>);
+  expect(container.querySelector('[aria-label="Reviews to assess"]').textContent).toContain('Synthetic Direct Report');
+  await click('Complete manager review');
+  expect(api.getReview).toHaveBeenCalledWith('manager-review');
+  expect(container.textContent).toContain('Submit to HR');
+  expect(container.textContent).not.toContain('Calculate and confirm HR assessment');
+  expect(api.performanceV3Action).not.toHaveBeenCalled();
+});
