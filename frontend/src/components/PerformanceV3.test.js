@@ -339,3 +339,16 @@ test('viewing saved drafts preserves current form answers', async () => {
   expect([...container.querySelectorAll('textarea')].some(input=>input.value==='Current support answer')).toBe(true);
   expect(api.performanceV3Action).not.toHaveBeenCalled();
 });
+
+
+test('manager actual and multiline comments save separately from employee actuals',async()=>{
+  await render(<PerformanceV3Review review={review({can_manage:true,status:'Self_Submitted',self_assessment:{actuals:{quality:{actual:1,self_score:1}},values:[],accomplishments:[]}})} onUpdated={jest.fn()}/>);
+  await change(container.querySelector('.pv-manager-actual input'),'2');
+  const comment=container.querySelector('textarea[aria-label="Comment for Quality"]');
+  expect(comment.rows).toBe(4);
+  await change(comment,'First observation.\nSecond observation with the verified result.');
+  await change(container.querySelector('[aria-label="Manager score for Quality"]'),'1.5');
+  await click('Save draft');
+  expect(api.performanceV3Action).toHaveBeenCalledWith('reviews','review','manager',expect.objectContaining({submit:false,actuals:{quality:expect.objectContaining({manager_actual:2,score:1.5,comment:'First observation.\nSecond observation with the verified result.'})}}));
+  expect(container.querySelector('.pv-section-a-total strong').textContent).toBe('1.50');
+});

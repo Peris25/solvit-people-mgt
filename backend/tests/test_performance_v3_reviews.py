@@ -178,3 +178,30 @@ def test_late_manager_assessment_has_reason_cutoff_and_hr_notification(day,submi
                 assert result['late_manager_submission']['original_due_on']=='2026-11-14'
             if submit: notice.assert_awaited_once()
             else: notice.assert_not_awaited()
+
+
+@pytest.mark.parametrize('direction,value,valid',[('Higher',0,True),('Lower',12.5,True),('Binary',False,True),('Rated',2,True),('Higher',float('inf'),False),('Higher',True,False),('Higher',-1,False),('Rated',4,False),('Binary',1,False)])
+def test_manager_actual_is_separate_validated_and_does_not_change_score(direction,value,valid):
+    db,users=fixture();employee=db.employees.docs[0]
+    row={**review(),'status':'Self_Submitted','self_assessment':self_payload()['assessment']}
+    row['section_a_kpis'][0]['direction']=direction
+    body={'expected_version':'original','actuals':{'quality':{'manager_actual':value,'score':1.5,'comment':'Verified figure'}},'submit':True}
+    async def save(db,user,original,update,event):return {**original,**deepcopy(update)}
+    with patch.object(process,'record',AsyncMock(return_value=(row,employee))),patch.object(process,'today',return_value=date(2026,11,9)),patch.object(process,'save',side_effect=save) as saved,patch.object(process,'hr_notice',AsyncMock()):
+        if not valid:
+            with pytest.raises(HTTPException):run(reviews.manager_assessment(db,users['manager'],row['id'],body))
+            saved.assert_not_awaited()
+        else:
+            result=run(reviews.manager_assessment(db,users['manager'],row['id'],body))
+            entry=result['manager_assessment']['actuals']['quality']
+            assert entry['manager_actual']==value and entry['actual']==90
+            assert result['section_a_score']==1.5
+
+
+def test_manager_actual_is_preserved_when_older_client_omits_optional_field():
+    db,users=fixture();employee=db.employees.docs[0]
+    row={**review(),'status':'Self_Submitted','self_assessment':self_payload()['assessment'],'manager_assessment':{'actuals':{'quality':{'manager_actual':85}}}}
+    async def save(db,user,original,update,event):return {**original,**deepcopy(update)}
+    with patch.object(process,'record',AsyncMock(return_value=(row,employee))),patch.object(process,'today',return_value=date(2026,11,9)),patch.object(process,'save',side_effect=save):
+        result=run(reviews.manager_assessment(db,users['manager'],row['id'],{'expected_version':'original','actuals':{'quality':{'score':1.5,'comment':''}},'submit':False}))
+        assert result['manager_assessment']['actuals']['quality']['manager_actual']==85

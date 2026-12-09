@@ -101,3 +101,7 @@
 
 .performance-v3 .pv-score-gap { display:block; margin-top:5px; font-size:12px; color:#92400e; }
 [data-theme="dark"] .performance-v3 .pv-score-gap { color:#fcd34d; }
+
+.performance-v3 .pv-manager-actual { min-width:130px; }
+.performance-v3 .pv-manager-actual label { font-size:12px; }
+.performance-v3 .pv-manager-comment { box-sizing:border-box; min-height:112px; min-width:260px; resize:vertical; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.5; }

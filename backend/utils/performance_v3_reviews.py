@@ -136,7 +136,7 @@ async def manager_assessment(db, user, reference, body):
     if submit and set(actuals) != set(goals): flow.fail('Score every KPI before submitting')
     confirmed = {}
     for identifier, entry in actuals.items():
-        process.fields(entry, {'score', 'comment'})
+        process.fields(entry, {'score', 'comment', 'manager_actual'})
         original = row['self_assessment']['actuals'][identifier]
         score = entry.get('score')
         if score is not None:
@@ -145,6 +145,17 @@ async def manager_assessment(db, user, reference, body):
         elif submit: flow.fail('Score every KPI before submitting')
         comment = text(entry.get('comment'), 'manager comment', required=submit and score != original.get('self_score'))
         confirmed[identifier] = {'actual': original['actual'], 'score': score, 'comment': comment}
+        manager_actual = entry.get('manager_actual', ((row.get('manager_assessment') or {}).get('actuals', {}).get(identifier) or {}).get('manager_actual'))
+        if manager_actual not in (None, ''):
+            goal = goals[identifier]
+            name = goal.get('objective') or 'KPI'
+            if goal['direction'] == 'Binary':
+                if not isinstance(manager_actual, bool): flow.fail(f'Manager actual for {name}: choose Done or Not done.')
+            else:
+                if isinstance(manager_actual, bool): flow.fail(f'Manager actual for {name}: enter a number.')
+                manager_actual = assessment_number(manager_actual, f'Manager actual for {name}', 1 if goal['direction'] == 'Rated' else 0, 3 if goal['direction'] == 'Rated' else 1000000000)
+            confirmed[identifier]['manager_actual'] = manager_actual
+
     complete = set(confirmed) == set(goals) and all(v['score'] is not None for v in confirmed.values())
     result = scoring.weighted_kpi_scores(row['section_a_kpis'], {k: v['score'] for k, v in confirmed.items()}, row.get('group_weights')) if complete else None
     update = {'manager_assessment': {'actuals': confirmed, 'summary': text(body.get('summary'), 'manager summary', required=False), 'scoring_method': 'manager_scores'},
