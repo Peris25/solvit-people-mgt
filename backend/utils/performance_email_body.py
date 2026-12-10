@@ -95,6 +95,8 @@ async def body(db, notification, recipient_id=None, *, saved_review=None, saved_
     elif 'meeting' in title and any(word in title for word in ('propose', 'arrang', 'needs')):
         action = 'Propose a meeting date in the portal so HR can confirm arrangements with the employee and manager.' if manager else 'Arrange the review meeting with the employee and their line manager, then confirm the date and location in the portal.'
         timing = deadline('Meetings and HR release due', row.get('review_due_on'))
+    elif label == 'peer-results-revised':
+        action, timing = 'HR has released revised results after the replacement 360 peer-review round. Open your review, read the updated outcome and reconciliation note, then acknowledge this new version. Your previous result and acknowledgement remain in history. You may record a written dispute if you disagree.', deadline('Acknowledge revised results by', row.get('ack_due_on'))
     elif label in {'released', 'dispute-resolved'} or 'acknowledge' in title:
         action, timing = 'HR has released your review. Open it, read the outcome and acknowledge that you have received it. If you disagree, use the written dispute option in the review.', deadline('Acknowledge receipt by', row.get('ack_due_on'))
     elif 'release' in title and ('48 hours' in title or 'overdue' in title):

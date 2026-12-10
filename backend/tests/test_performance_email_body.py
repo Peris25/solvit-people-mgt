@@ -119,3 +119,11 @@ def test_late_self_review_email_is_an_hr_follow_up_and_omits_private_reason():
     assert 'after the original deadline' in message
     assert 'assigned line manager' in message
     assert 'PRIVATE_REASON' not in message
+
+
+def test_revised_peer_result_email_requests_new_acknowledgement_without_exposing_answers():
+    db,review,notice=fixture('peer-results-revised:revision-id','Your revised performance review is released; please acknowledge it','staff')
+    message=run(copy.body(db,notice,'staff'))
+    assert 'replacement 360 peer-review round' in message
+    assert 'acknowledge this new version' in message and '30 December 2026' in message
+    assert all(secret not in message for secret in ('private-answer','private-peer-scores','private-manager-comment'))

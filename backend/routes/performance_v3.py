@@ -61,6 +61,21 @@ async def peer_round_preview(reference: str, request: Request):
         return await decorate(get_db(),user,await process.cycle(get_db(),user,reference),plan)
 
 
+@router.post('/reviews/{reference}/peer-result-preview')
+async def peer_result_preview(reference: str, request: Request):
+    from utils.peer_reconciliation import prepare
+    user=await get_current_user(request);body=await request.json()
+    if not isinstance(body,dict):raise HTTPException(422,'An object body is required')
+    async with integrity_write(get_db()):
+        return await prepare(get_db(),user,reference,body)
+
+
+@router.get('/reviews/{reference}/result-history')
+async def result_history(reference: str, request: Request):
+    from utils.peer_reconciliation import history
+    return await history(get_db(),await get_current_user(request),reference)
+
+
 @router.get('/evidence')
 async def evidence(request: Request):
     return await process.evidence_options(get_db(), await get_current_user(request))
@@ -116,6 +131,9 @@ async def mutate(kind: str, reference: str, action: str, request: Request, backg
         elif kind == 'reviews' and action == 'peers': result = await admin.peers(db, user, reference, body)
         elif kind == 'reviews' and action == 'self': result = await reviews.self_assessment(db, user, reference, body)
         elif kind == 'reviews' and action == 'manager': result = await reviews.manager_assessment(db, user, reference, body)
+        elif kind == 'reviews' and action == 'peer-reconcile-approve':
+            from utils.peer_reconciliation import approve
+            result=await approve(db,user,reference,body)
         elif kind == 'reviews' and action == 'compile': result = await reviews.compile_review(db, user, reference, body)
         elif kind == 'reviews' and action == 'correct': result = await reviews.correct_actuals(db, user, reference, body)
         elif kind == 'reviews' and action in {'propose', 'schedule', 'complete'}: result = await reviews.meeting(db, user, reference, body, action)

@@ -178,7 +178,11 @@ async def compile_review(db, user, reference, body):
     if user.get('employee_id') in process.reference_ids(employee): flow.fail('You cannot approve your own review', 403)
     if row['status'] != 'Manager_Submitted': flow.fail('Manager assessment must be completed first', 409)
     if process.today() <= date.fromisoformat(row['peer_due_on']): flow.fail('Peer responses remain confidential until the collection window closes', 409)
-    responses = await db.performance_peer_responses.find(process.scoped(user, {'review_id': row['id']})).to_list(None)
+    from utils import peer_rounds
+    window = await process.cycle(db, user, row['cycle_id'])
+    round = await peer_rounds.active(db, user, window)
+    response_scope = peer_rounds.response_filter(user, round) if round else {}
+    responses = await db.performance_peer_responses.find(process.scoped(user, {'review_id': row['id'], **response_scope})).to_list(None)
     peer = scoring.section_b(responses, [v['score'] for v in row['self_assessment']['values']])
     peer['response_count'] = len(responses)
     # Never include respondent identities, response IDs or submission times.
@@ -260,14 +264,7 @@ async def correct_actuals(db, user, reference, body):
     return process.projection(saved, user, employee)
 
 
-async def release(db, user, reference, body):
-    flow.require_hr(user); process.fields(body, {'expected_version', 'late_reason'})
-    row, employee = await process.record(db, user, reference); version(row, body.get('expected_version'))
-    if row.get('peer_reconciliation_required'):flow.fail('Reconcile the replacement 360 round before releasing updated results.',409)
-    if user.get('employee_id') in process.reference_ids(employee): flow.fail('You cannot release your own review', 403)
-    if row['status'] != 'HR_Reviewed' or not row.get('meeting_completed_at') or row.get('released_at'): flow.fail('Complete the meeting before releasing the review', 409)
-    if process.instant() > datetime.fromisoformat(row['meeting_completed_at']) + timedelta(hours=48):
-        if len(text(body.get('late_reason'), 'late release reason')) < 10: flow.fail('Explain the late release in at least ten characters')
+async def acknowledgement_due(db, user, employee):
     due = process.today(); units = 0
     from utils.leave_policy import contract_policy, working_units
     policy = await contract_policy(db, employee)
@@ -278,6 +275,10 @@ async def release(db, user, reference, body):
         # An acknowledgement deadline counts scheduled dates, not leave-day units.
         units += int(working_units(due.isoformat(), due.isoformat(), holiday_dates, policy.get('saturday_weight', .5), policy.get('workday_weights')) > 0)
         if due > process.today() + timedelta(days=60): flow.fail('Working schedule needs HR correction', 409)
+    return due
+
+
+async def release_outcomes(db, user, row, employee):
     previous_type = 'Mid_Year' if row['cycle_type'] == 'Year_End' else 'Year_End'
     previous_year = row['cycle_year'] if row['cycle_type'] == 'Year_End' else row['cycle_year'] - 1
     previous = await db.performance_reviews.find(process.scoped(user, {'employee_id': {'$in': process.reference_ids(employee)},
@@ -289,9 +290,22 @@ async def release(db, user, reference, body):
     outcomes.append({'key': 'development', 'title': titles[placement], 'due_on': (process.today() + timedelta(days=7)).isoformat(), 'status': 'Pending'})
     if pip or placement == 'Exit_Track':
         outcomes.extend({'key': f'pip-{days}', 'title': f'PIP {days}-day checkpoint', 'due_on': (process.today() + timedelta(days=days)).isoformat(), 'status': 'Pending'} for days in (30, 60))
+    return outcomes
+
+
+async def release(db, user, reference, body):
+    flow.require_hr(user); process.fields(body, {'expected_version', 'late_reason'})
+    row, employee = await process.record(db, user, reference); version(row, body.get('expected_version'))
+    if row.get('peer_reconciliation_required'):flow.fail('Reconcile the replacement 360 round before releasing updated results.',409)
+    if user.get('employee_id') in process.reference_ids(employee): flow.fail('You cannot release your own review', 403)
+    if row['status'] != 'HR_Reviewed' or not row.get('meeting_completed_at') or row.get('released_at'): flow.fail('Complete the meeting before releasing the review', 409)
+    if process.instant() > datetime.fromisoformat(row['meeting_completed_at']) + timedelta(hours=48):
+        if len(text(body.get('late_reason'), 'late release reason')) < 10: flow.fail('Explain the late release in at least ten characters')
+    due = await acknowledgement_due(db, user, employee)
+    outcomes = await release_outcomes(db, user, row, employee)
     saved = await process.save(db, user, row, {'status': 'Completed', 'released_at': flow.now(), 'released_by': user['id'], 'ack_due_on': due.isoformat(),
         'late_release_reason': body.get('late_reason', ''), 'outcomes': outcomes,
-        'compensation_handoff': {'final_score': row['overall_score'], 'company_scorecard_required': 80, 'values_hold': placement == 'Culture_Risk', 'status': 'Pending_Finance_Review'}}, 'released')
+        'compensation_handoff': {'final_score': row['overall_score'], 'company_scorecard_required': 80, 'values_hold': row['nine_box_placement'] == 'Culture_Risk', 'status': 'Pending_Finance_Review'}}, 'released')
     await process.notice(db, saved, 'released', 'employee', row['employee_id'], 'Your performance review is released; please acknowledge it')
     await process.hr_notice(db, saved, 'outcomes', 'Track the released review follow-up actions')
     return process.projection(saved, user, employee)

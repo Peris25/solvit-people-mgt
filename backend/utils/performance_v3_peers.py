@@ -188,6 +188,7 @@ async def collection_open(db, user, task):
         if not peer_rounds.effective(task,round):flow.fail('This earlier task is preserved in history. Open your current replacement peer-review assignment.',409)
         if window.get('status')!='Open' or round.get('status')!='Active':flow.fail('The replacement peer-review round is not open.',409)
         if not review or review.get('status') in {'Archived','Cancelled'}:flow.fail('This colleague no longer has an eligible review.',409)
+        if review.get('peer_replacement_frozen'):flow.fail('HR has frozen these replacement responses for result reconciliation. Existing answers are preserved.',409)
         if review.get('peer_replacement_round_id')!=round['id'] or not review.get('peer_reconciliation_required'):flow.fail('Replacement results for this colleague have been finalized or need administrator recovery.',409)
         if not round['starts_on']<=process.today().isoformat()<=task['due_on']:flow.fail('This replacement peer-review task is outside its dates. Contact HR.',409)
         return {'can_submit':True,'is_late':False,'late_submit_until':task['due_on'],'original_due_on':task['due_on']}

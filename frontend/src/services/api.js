@@ -531,3 +531,6 @@ export const getMySavedReviewDrafts = id => api.get(`/performance/v3/reviews/${e
 export const previewPeerRound = (id,data) => api.post(`/performance/v3/cycles/${encodeURIComponent(id)}/peer-round-preview`,data);
 
 export const getPeerRoundPreview = id => api.get(`/performance/v3/cycles/${encodeURIComponent(id)}/peer-round-preview`);
+
+export const previewPeerResult = (id, data) => api.post(`/performance/v3/reviews/${encodeURIComponent(id)}/peer-result-preview`, data);
+export const getPerformanceResultHistory = id => api.get(`/performance/v3/reviews/${encodeURIComponent(id)}/result-history`);

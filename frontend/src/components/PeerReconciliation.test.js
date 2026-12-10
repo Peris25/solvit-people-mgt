@@ -1,0 +1,36 @@
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import PeerReconciliation from './PeerReconciliation';
+import * as api from '../services/api';
+jest.mock('../services/api');
+global.IS_REACT_ACT_ENVIRONMENT=true;
+let root,container;
+beforeEach(()=>{container=document.createElement('div');document.body.appendChild(container);root=createRoot(container);});
+afterEach(async()=>{await act(async()=>root.unmount());container.remove();jest.resetAllMocks();});
+const round={reviews:[{review_id:'review',employee_name:'Synthetic Employee',version:'v1',pending:true,can_prepare:true}]};
+const change=async(input,value)=>{await act(async()=>{Object.getOwnPropertyDescriptor(input.tagName==='SELECT'?HTMLSelectElement.prototype:HTMLTextAreaElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('change',{bubbles:true}));input.dispatchEvent(new Event('input',{bubbles:true}));});};
+test('preview never approves automatically and publication needs explicit confirmation',async()=>{
+ const onUpdated=jest.fn();
+ api.previewPeerResult.mockResolvedValue({data:{id:'candidate',employee_name:'Synthetic Employee',response_count:3,old_results:{overall_score:1.5},new_results:{overall_score:1.8},was_released:true}});
+ api.performanceV3Action.mockResolvedValue({data:{status:'Published'}});
+ await act(async()=>root.render(<PeerReconciliation round={round} onUpdated={onUpdated}/>));
+ await change(container.querySelector('select'),'review');
+ await act(async()=>container.querySelector('button').click());
+ expect(api.previewPeerResult).toHaveBeenCalledWith('review',{expected_version:'v1'});
+ expect(api.performanceV3Action).not.toHaveBeenCalled();
+ expect(container.textContent).toContain('previous result and acknowledgement remain in history');
+ expect(container.querySelector('button.primary').disabled).toBe(true);
+ await change(container.querySelector('textarea'),'Revised 360 approved after review');
+ await act(async()=>container.querySelector('input[type="checkbox"]').click());
+ await act(async()=>container.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+ expect(api.performanceV3Action).toHaveBeenCalledWith('reviews','review','peer-reconcile-approve',{candidate_id:'candidate',confirmed:true,notes:'Revised 360 approved after review'});
+ expect(onUpdated).toHaveBeenCalledTimes(1);
+ expect(container.textContent).toContain('Revised results released');
+});
+test('blocked collection clearly explains why preparation is unavailable',async()=>{
+ await act(async()=>root.render(<PeerReconciliation round={{reviews:[{...round.reviews[0],can_prepare:false,blocked_reason:'Wait until the replacement collection deadline has passed.'}]}} onUpdated={jest.fn()}/>));
+ await change(container.querySelector('select'),'review');
+ expect(container.querySelector('button').disabled).toBe(true);
+ expect(container.textContent).toContain('Wait until the replacement collection deadline');
+ expect(api.previewPeerResult).not.toHaveBeenCalled();
+});

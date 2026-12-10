@@ -1,4 +1,5 @@
 import ActionButton from './ActionButton';
+import PerformanceResultHistory from './PerformanceResultHistory';
 import {fieldProblem} from '../utils/actionFeedback';
 import React, { useState } from 'react';
 import * as api from '../services/api';
@@ -59,6 +60,7 @@ export default function PerformanceV3Review({ review, onUpdated }) {
   };
   return <section className="performance-v3" aria-label="V3 performance assessment">
     <p className="pv-note">Self-review by {review.self_due_on} · Manager by {review.manager_due_on} · Meetings/release by {review.review_due_on}. Final scoring is calculated automatically using 50% KPIs, 30% Values and 20% company feedback.</p>
+    {!!review.result_revision && <PerformanceResultHistory review={review}/>}
     {review.peer_reconciliation_required && <p className="pv-note" role="note">A replacement 360 round is in progress. Earlier published results are historical and preserved. HR must reconcile the replacement feedback before releasing updated results.</p>}
     {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
     {review.late_self_submission&&<section className="pv-note" aria-label="Late self-review submission"><strong>Submitted after the self-review deadline</strong><p>Original deadline: {review.late_self_submission.original_due_on} | Submitted: {submissionTime(review.late_self_submission.submitted_at)}</p><p>Reason: {review.late_self_submission.reason}</p></section>}
