@@ -29,6 +29,27 @@ async def learning(request: Request):
     return {'peers': await peers.listing(db, user), 'peer_choices': await peers.choices(db, user), 'alignment': await alignment.windows(db, user), 'team_cycles': team_cycles, 'questions': FTE_ALIGNMENT_QUESTIONS, 'values': VALUES, 'peer_questions': QUESTIONS}
 
 
+@router.get('/cycles/{reference}/peer-round-preview')
+async def saved_peer_round_preview(reference: str, request: Request):
+    from utils import performance_workflows as flow
+    user=await get_current_user(request); flow.require_hr(user)
+    db=get_db(); cycle=await process.cycle(db,user,reference)
+    rows=await db.system_settings.find(process.scoped(user,{'category':'performance_peer_round_preview','cycle_id':cycle['id']})).sort('created_at',-1).to_list(1)
+    return rows[0]['plan'] if rows else None
+
+
+@router.post('/cycles/{reference}/peer-round-preview')
+async def peer_round_preview(reference: str, request: Request):
+    # Deliberately outside mutate(): a preview must not trigger notification delivery.
+    from utils.peer_round_preview import preview
+    from utils import performance_workflows as flow
+    user=await get_current_user(request); flow.require_hr(user)
+    body=await request.json()
+    if not isinstance(body,dict):raise HTTPException(422,'An object body is required')
+    async with integrity_write(get_db()):
+        return await preview(get_db(),user,reference,body)
+
+
 @router.get('/evidence')
 async def evidence(request: Request):
     return await process.evidence_options(get_db(), await get_current_user(request))
