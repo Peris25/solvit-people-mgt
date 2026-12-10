@@ -185,6 +185,10 @@ async def related_link(db, user, row, category):
         if category == 'Performance' and data.get('performance_peer_task_id'):
             from utils.performance_v3_peers import owned_task
             task, employee = await owned_task(db, user, data['performance_peer_task_id'])
+            from utils import performance_v3 as process, peer_rounds
+            window=await process.cycle(db,user,task['cycle_id'])
+            round=await peer_rounds.active(db,user,window)
+            if round and not peer_rounds.effective(task,round):return None,None
             return '/performance?peer=' + quote(task['id'], safe=''), None
         if category == 'Performance' and data.get('performance_alignment_cycle_id'):
             from utils.performance_v3_alignment import windows

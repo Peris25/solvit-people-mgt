@@ -102,3 +102,31 @@ test('a peer form crossing the deadline reveals the reason without clearing sele
  expect(container.querySelector('[aria-label="Reason for late peer review"]')).not.toBeNull();
  expect(container.querySelector('[aria-label="Integrity: 9 out of 10"]').checked).toBe(true);
 });
+
+
+test('automatic replacement round has only assigned cards and restores private correction answers',async()=>{
+ const assigned={...task('replacement','Assigned colleague'),round_id:'round',selection_mode:'automatic',can_remove:false,returned_reason:'Please check these values again',draft:{scores:[8,8,8,8,8],retain:10,strengthens_team:'Earlier saved feedback'}};
+ api.getPerformanceV3Tasks.mockResolvedValue(data([assigned]));
+ await render();
+ expect(container.querySelector('[aria-label="Add colleague to review"]')).toBeNull();
+ expect(container.querySelector('[aria-label="Colleague to review"]')).toBeNull();
+ const open=[...container.querySelectorAll('button')].find(button=>button.textContent.includes('Assigned colleague'));
+ await act(async()=>open.click());
+ expect(container.textContent).not.toContain('Working relationship');
+ expect(container.textContent).toContain('Please check these values again');
+ expect([...container.querySelectorAll('textarea')].some(input=>input.value==='Earlier saved feedback')).toBe(true);
+ expect(container.querySelector('button.primary').disabled).toBe(false);
+ await act(async()=>container.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+ expect(api.performanceV3Action).toHaveBeenCalledWith('peers','replacement','submit',expect.objectContaining({scores:[8,8,8,8,8],retain:10}));
+ const sent=api.performanceV3Action.mock.calls.find(call=>call[2]==='submit')[3];
+ expect(sent.relationship).toBeUndefined();
+});
+
+
+test('an automatic round with no eligible assigned colleagues never shows manual selection',async()=>{
+ api.getPerformanceV3Tasks.mockResolvedValue({data:{peers:[],peer_choices:[],peer_questions:[],automatic_peer_cycles:[{id:'cycle',title:'Replacement round'}]}});
+ await render();
+ expect(container.querySelector('[aria-label="Add colleague to review"]')).toBeNull();
+ expect(container.querySelector('[aria-label="Colleague to review"]')).toBeNull();
+ expect(container.textContent).toContain('cannot add or remove colleagues');
+});

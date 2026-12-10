@@ -99,11 +99,19 @@ def distribution(people, reviews, seed, cap=None):
             'shortfalls':sum(row['shortfall'] for row in rows)}}
 
 
+def fingerprint(people,reviews,tasks,responses):
+    state={'people':[(employee_key(p),str(p['_id']),p.get('line_manager_id'),p.get('lifecycle_state'),p.get('status'),p.get('role_title'),p.get('employment_type'),p.get('reports_to_board')) for p in sorted(people,key=employee_key)],
+           'reviews':[(r['id'],r.get('version'),r.get('status')) for r in sorted(reviews,key=lambda r:r['id'])],
+           'tasks':[(t['id'],t.get('status')) for t in sorted(tasks,key=lambda t:t['id'])], 'responses':sorted(str(r['_id']) for r in responses)}
+    return hashlib.sha256(json.dumps(state,sort_keys=True,default=str).encode()).hexdigest()
+
+
 async def preview(db,user,reference,body):
     flow.require_hr(user)
     process.fields(body,{'starts_on','due_on','cap','seed'})
     cycle=await process.cycle(db,user,reference)
     if cycle.get('workflow_version')!=3 or cycle.get('status') in {'Archived','Cancelled'}:flow.fail('Choose an existing active V3 review cycle.',409)
+    if cycle.get('peer_round_id'):flow.fail('Full regeneration is locked for this cycle. Use the active replacement-round controls.',409)
     try:
         start=date.fromisoformat(body.get('starts_on',''));due=date.fromisoformat(body.get('due_on',''))
         if start<process.today() or due<start:raise ValueError()
@@ -116,11 +124,7 @@ async def preview(db,user,reference,body):
     plan.update(cycle_id=cycle['id'],requested_cap=body.get('cap'),starts_on=start.isoformat(),due_on=due.isoformat(),created_at=flow.now(),
                 preserved={'assignments':len(tasks),'submitted_assignments':sum(t.get('status')=='Submitted' for t in tasks),'draft_assignments':sum(bool(t.get('draft')) for t in tasks),
                            'responses':len(responses),'finalized_reviews':sum(bool(r.get('peer_summary') or r.get('released_at')) for r in reviews)})
-    # Fingerprint identifiers and roster/review versions only; no answer content in the preview.
-    state={'people':[(employee_key(p),str(p['_id']),p.get('line_manager_id'),p.get('lifecycle_state'),p.get('status'),p.get('role_title'),p.get('employment_type'),p.get('reports_to_board')) for p in sorted(people,key=employee_key)],
-           'reviews':[(r['id'],r.get('version'),r.get('status')) for r in sorted(reviews,key=lambda r:r['id'])],
-           'tasks':[(t['id'],t.get('status')) for t in sorted(tasks,key=lambda t:t['id'])], 'responses':sorted(str(r['_id']) for r in responses)}
-    plan['source_fingerprint']=hashlib.sha256(json.dumps(state,sort_keys=True,default=str).encode()).hexdigest()
+    plan['source_fingerprint']=fingerprint(people,reviews,tasks,responses)
     identity=ObjectId();plan['id']=str(identity)
     await db.system_settings.insert_one({'_id':identity,'tenant_id':process.tenant_of(user),'category':'performance_peer_round_preview','cycle_id':cycle['id'],'created_by':user['id'],'created_at':plan['created_at'],'plan':plan})
     await flow.audit(db,user,'performance.v3.peer_round.previewed',{'id':str(identity)},cycle_id=cycle['id'],seed=plan['seed'],assignment_count=len(plan['assignments']))

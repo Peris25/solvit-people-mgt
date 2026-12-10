@@ -8,6 +8,7 @@ const VALUE_NAMES = ['Integrity', 'Hard Work & Ownership', 'Teamwork & Decency',
 export default function PeerReviewSelector({ initialTaskId = '', onSubmitted }) {
   const [tasks, setTasks] = useState(null); const [taskId, setTaskId] = useState(initialTaskId);
   const [questions, setQuestions] = useState([]); const [values, setValues] = useState(blank);
+  const [automaticCycles,setAutomaticCycles]=useState([]);
   const [choices, setChoices] = useState([]); const [cycleId, setCycleId] = useState(''); const [colleagueId, setColleagueId] = useState('');
   const openedInitialTask = useRef('');
   const [error, setError] = useState(''); const [message, setMessage] = useState(''); const [busy, setBusy] = useState(false); const [attempt, setAttempt] = useState(0);
@@ -25,8 +26,8 @@ export default function PeerReviewSelector({ initialTaskId = '', onSubmitted }) 
           openedInitialTask.current = initialTaskId; opened = true;
         }
         if (active) {
-          setTasks(response.data.peers); setChoices(response.data.peer_choices || []); setQuestions(response.data.peer_questions); setError('');
-          setCycleId(old => old || response.data.peers?.find(task => task.id === initialTaskId)?.cycle_id || response.data.peer_choices?.find(choice=>choice.review_id)?.cycle_id || response.data.peers?.find(task=>task.can_submit)?.cycle_id || response.data.peer_choices?.[0]?.cycle_id || response.data.peers?.[0]?.cycle_id || '');
+          setTasks(response.data.peers);setAutomaticCycles(response.data.automatic_peer_cycles||[]); setChoices(response.data.peer_choices || []); setQuestions(response.data.peer_questions); setError('');
+          setCycleId(old => old || response.data.peers?.find(task => task.id === initialTaskId)?.cycle_id || response.data.peers?.find(task=>task.can_submit&&task.selection_mode==='automatic')?.cycle_id || response.data.peer_choices?.find(choice=>choice.review_id)?.cycle_id || response.data.peers?.find(task=>task.can_submit)?.cycle_id || response.data.peer_choices?.[0]?.cycle_id || response.data.peers?.[0]?.cycle_id || response.data.automatic_peer_cycles?.[0]?.id || '');
           if (opened) setValues({ ...blank(), ...initial.draft });
         }
       } catch { if (active) setError('Unable to load eligible colleagues. Please retry.'); }
@@ -38,9 +39,10 @@ export default function PeerReviewSelector({ initialTaskId = '', onSubmitted }) 
   const selected = available.find(t => t.id === taskId);
   const cycleChoices = choices.filter(choice => choice.cycle_id === cycleId);
   const unchosen = cycleChoices.filter(choice => !cycleTasks.some(task => task.employee_id === choice.employee_id));
-  const cycles = [...new Map([...choices.map(choice => [choice.cycle_id, choice.cycle_title]), ...(tasks || []).map(task => [task.cycle_id, choices.find(choice => choice.cycle_id === task.cycle_id)?.cycle_title || 'Review cycle'])]).entries()].filter(([id]) => id);
-  const minimumChosen = cycleTasks.length >= 5;
-  const peerPayload=()=>Object.fromEntries(Object.entries(values).filter(([key])=>selected?.is_late||key!=='late_reason'));
+  const cycles = [...new Map([...automaticCycles.map(cycle=>[cycle.id,cycle.title]),...choices.map(choice => [choice.cycle_id, choice.cycle_title]), ...(tasks || []).map(task => [task.cycle_id, choices.find(choice => choice.cycle_id === task.cycle_id)?.cycle_title || automaticCycles.find(cycle=>cycle.id===task.cycle_id)?.title || 'Review cycle'])]).entries()].filter(([id]) => id);
+  const automatic=cycleTasks.some(task=>task.selection_mode==='automatic')||automaticCycles.some(cycle=>cycle.id===cycleId);
+  const minimumChosen = automatic ? cycleTasks.length>0 : cycleTasks.length >= 5;
+  const peerPayload=()=>Object.fromEntries(Object.entries(values).filter(([key])=>(selected?.is_late||key!=='late_reason')&&(selected?.selection_mode!=='automatic'||key!=='relationship')));
   const chooseTask = async task => {
     setBusy(true); setError(''); setMessage('');
     try {
@@ -83,23 +85,23 @@ export default function PeerReviewSelector({ initialTaskId = '', onSubmitted }) 
     finally { setBusy(false); }
   };
   return <section className="performance-v3" aria-label="Choose colleague for 360 peer review">
-    <h2>Review your colleagues</h2><p>Choose at least 5 colleagues to review from anyone in the company. You can add as many more as you like. You cannot review yourself. Each colleague needs an open review in the selected cycle. Reviews use the approved 0–10 values scale.</p>
+    <h2>Review your colleagues</h2>{automatic?<p>HR has assigned these colleagues for a replacement 360 round. Complete each assigned review. Earlier submissions remain preserved; you cannot add or remove colleagues.</p>:<p>Choose at least 5 colleagues to review from anyone in the company. You can add as many more as you like. You cannot review yourself. Each colleague needs an open review in the selected cycle. Reviews use the approved 0–10 values scale.</p>}
     {error && <p role="alert">{error} <button type="button" disabled={busy} onClick={() => setAttempt(n => n + 1)}>Refresh eligible colleagues</button></p>}
     {message && <p role="status">{message}</p>}
     {!tasks && !error && <p role="status" aria-live="polite">Loading peer review…</p>}
     {tasks && <section className="pv-card" aria-label="My colleagues to review"><h3>My colleagues to review</h3>
       {cycles.length > 1 && <label>Review cycle<select disabled={busy} value={cycleId} onChange={event => { setCycleId(event.target.value); setTaskId(''); setColleagueId(''); setValues(blank()); }}>{cycles.map(([id, title]) => <option key={id} value={id}>{title}</option>)}</select></label>}
-      <p aria-live="polite">{cycleTasks.filter(task => task.status === 'Submitted').length} of {cycleTasks.length} submitted · {minimumChosen ? 'Minimum of 5 chosen' : `${Math.max(0, 5 - cycleTasks.length)} more colleagues needed`}</p>
-      <div className="pv-peer-add"><label>Add a colleague (anyone in the company)<select aria-label="Add colleague to review" value={colleagueId} disabled={busy} onChange={event => setColleagueId(event.target.value)}><option value="">Choose a colleague…</option>{unchosen.map(choice => <option key={choice.employee_id} value={choice.review_id || choice.employee_id} disabled={!choice.review_id}>{[choice.employee_name, choice.role_title].filter(Boolean).join(' · ')}{!choice.review_id ? ` — ${choice.unavailable_reason}` : ''}</option>)}</select></label><ActionButton type="button" disabled={busy || !colleagueId} onClick={async () => { await changeList(colleagueId, 'choose'); setColleagueId(''); }} disabledReason={!colleagueId ? 'Choose a colleague above, then click Add to my list.' : ''}>+ Add to my list</ActionButton></div>
+      <p aria-live="polite">{cycleTasks.filter(task => task.status === 'Submitted').length} of {cycleTasks.length} submitted · {automatic ? 'Assigned by HR' : minimumChosen ? 'Minimum of 5 chosen' : `${Math.max(0, 5 - cycleTasks.length)} more colleagues needed`}</p>
+      {!automatic && <div className="pv-peer-add"><label>Add a colleague (anyone in the company)<select aria-label="Add colleague to review" value={colleagueId} disabled={busy} onChange={event => setColleagueId(event.target.value)}><option value="">Choose a colleague…</option>{unchosen.map(choice => <option key={choice.employee_id} value={choice.review_id || choice.employee_id} disabled={!choice.review_id}>{[choice.employee_name, choice.role_title].filter(Boolean).join(' · ')}{!choice.review_id ? ` — ${choice.unavailable_reason}` : ''}</option>)}</select></label><ActionButton type="button" disabled={busy || !colleagueId} onClick={async () => { await changeList(colleagueId, 'choose'); setColleagueId(''); }} disabledReason={!colleagueId ? 'Choose a colleague above, then click Add to my list.' : ''}>+ Add to my list</ActionButton></div>}
       <div className="pv-peer-list">{cycleTasks.map(task => <div className="pv-peer-list-item" data-selected={task.id === taskId ? 'true' : undefined} key={task.id}><ActionButton type="button" disabled={busy || !task.can_submit} onClick={() => chooseTask(task)} disabledReason={!task.can_submit ? (task.status==='Submitted'?'This review has already been submitted.':task.unavailable_reason||'This review is not open. Contact HR to check the cycle dates.') : ''}>{task.employee_name}<span>{task.role_title}</span><span>{task.status === 'Submitted' ? 'Submitted' : task.started || task.draft ? 'In progress' : task.can_submit ? 'To do' : 'Closed'}</span></ActionButton>{task.can_remove && <button type="button" disabled={busy} aria-label={`Remove ${task.employee_name} from my list`} onClick={() => changeList(task.id, 'remove')}>Remove</button>}</div>)}</div>
-      <p>You can remove an unstarted review from your list. Save your draft before changing colleagues. Submitted reviews are final.</p>
+      {automatic?<p>Assignments are managed by HR. Save your draft before opening another assigned review. Submitted versions remain preserved if HR requests a correction.</p>:<p>You can remove an unstarted review from your list. Save your draft before changing colleagues. Submitted reviews are final.</p>}
     </section>}
     {tasks && !available.length && <p>No peer reviews are currently open for you. Contact HR to confirm the cycle dates and reviewer assignments.</p>}
     {!!available.length && <form className="pv-peer-form" onSubmit={submit}>
-      <label>Colleague to review<select required aria-label="Colleague to review" disabled={busy} value={selected ? taskId : ''} onChange={e => { const task = available.find(item => item.id === e.target.value); if (task) chooseTask(task); else { setTaskId(''); setValues(blank()); } }}>
+      {!automatic && <label>Colleague to review<select required aria-label="Colleague to review" disabled={busy} value={selected ? taskId : ''} onChange={e => { const task = available.find(item => item.id === e.target.value); if (task) chooseTask(task); else { setTaskId(''); setValues(blank()); } }}>
         <option value="">Select a colleague…</option>{available.map(t => <option key={t.id} value={t.id}>{[t.employee_name, t.role_title, t.department].filter(Boolean).join(' — ')}</option>)}
-      </select></label><p>Changing the colleague clears unsaved ratings.</p>
-      {selected && <fieldset disabled={busy}><legend>Reviewing {selected.employee_name} · Due {selected.due_on}</legend>
+      </select></label>}{!automatic && <p>Changing the colleague clears unsaved ratings.</p>}
+      {selected && <fieldset disabled={busy}><legend>Reviewing {selected.employee_name} · Due {selected.due_on}</legend>{selected.returned_reason&&<p className="pv-note">HR requested a correction: {selected.returned_reason}. Your earlier submission is preserved; check the restored answers and submit this correction when ready.</p>}
         {selected.is_late&&<p className="pv-note" role="note">The original peer-review deadline has passed. Late feedback is accepted until {selected.late_submit_until||'the manager deadline'}, provided the results have not been finalized. Enter a reason below before submitting.</p>}
         <p>Score 0–10: 10 = exemplary, 0 = never observed. Answers are confidential. Only averages from at least three responses are shared; individual responses are not shown to HR or the manager.</p>
         {questions.map((question, index) => <fieldset className="peer-rating" key={question}>
@@ -111,7 +113,7 @@ export default function PeerReviewSelector({ initialTaskId = '', onSubmitted }) 
             </label>)}
           </div>
         </fieldset>)}
-        <label>Working relationship<select value={values.relationship} onChange={e => setValues(old => ({ ...old, relationship: e.target.value }))}><option value="Peer">Peer</option><option value="Direct_Report">Direct report</option><option value="Cross_Functional">Cross-functional colleague</option></select></label>
+        {selected.selection_mode!=='automatic' && <label>Working relationship<select value={values.relationship} onChange={e => setValues(old => ({ ...old, relationship: e.target.value }))}><option value="Peer">Peer</option><option value="Direct_Report">Direct report</option><option value="Cross_Functional">Cross-functional colleague</option></select></label>}
         <label>Would you fight to keep this person on the team?<select required value={values.retain} onChange={e => setValues(old => ({ ...old, retain: e.target.value === '' ? '' : Number(e.target.value) }))}><option value="">Choose</option><option value={10}>Yes</option><option value={5}>Maybe</option><option value={0}>No</option></select></label><p>Seen by HR only. Not part of anyone’s score.</p>
         <label>What does this person do that most strengthens the team? (optional)<textarea maxLength={4000} value={values.strengthens_team} onChange={e => setValues(old => ({ ...old, strengthens_team: e.target.value }))} /></label>
         <label>What is one thing that would make this person more effective? (optional)<textarea maxLength={4000} value={values.more_effective} onChange={e => setValues(old => ({ ...old, more_effective: e.target.value }))} /></label>

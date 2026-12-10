@@ -108,7 +108,9 @@ def test_saved_preview_is_hr_only_tenant_scoped_and_does_not_deliver_notificatio
     with patch.object(process,'today',return_value=date(2026,12,10)):
         plan=run(planner.preview(db,users['hr'],'cycle',{'starts_on':'2026-12-10','due_on':'2026-12-20','seed':'saved'}))
     with patch.object(route,'get_db',return_value=db),patch.object(route,'get_current_user',AsyncMock(return_value=users['hr'])),patch.object(reminders,'deliver',AsyncMock()) as deliver:
-        assert run(route.saved_peer_round_preview('cycle',None))==plan
+        saved=run(route.saved_peer_round_preview('cycle',None))
+        assert saved['assignments']==plan['assignments'] and saved['seed']==plan['seed']
+        assert saved['activation_available'] and saved['can_activate']
         deliver.assert_not_awaited()
     for actor in ('staff','manager'):
         with patch.object(route,'get_db',return_value=db),patch.object(route,'get_current_user',AsyncMock(return_value=users[actor])):

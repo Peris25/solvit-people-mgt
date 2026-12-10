@@ -174,6 +174,7 @@ async def compile_review(db, user, reference, body):
     process.fields(body, {'expected_version', 'summary'})
     row, employee = await process.record(db, user, reference)
     version(row, body.get('expected_version'))
+    if row.get('peer_reconciliation_required'):flow.fail('Replacement 360 results need explicit HR reconciliation. Existing results have been preserved.',409)
     if user.get('employee_id') in process.reference_ids(employee): flow.fail('You cannot approve your own review', 403)
     if row['status'] != 'Manager_Submitted': flow.fail('Manager assessment must be completed first', 409)
     if process.today() <= date.fromisoformat(row['peer_due_on']): flow.fail('Peer responses remain confidential until the collection window closes', 409)
@@ -262,6 +263,7 @@ async def correct_actuals(db, user, reference, body):
 async def release(db, user, reference, body):
     flow.require_hr(user); process.fields(body, {'expected_version', 'late_reason'})
     row, employee = await process.record(db, user, reference); version(row, body.get('expected_version'))
+    if row.get('peer_reconciliation_required'):flow.fail('Reconcile the replacement 360 round before releasing updated results.',409)
     if user.get('employee_id') in process.reference_ids(employee): flow.fail('You cannot release your own review', 403)
     if row['status'] != 'HR_Reviewed' or not row.get('meeting_completed_at') or row.get('released_at'): flow.fail('Complete the meeting before releasing the review', 409)
     if process.instant() > datetime.fromisoformat(row['meeting_completed_at']) + timedelta(hours=48):

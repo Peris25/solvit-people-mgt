@@ -318,6 +318,7 @@ export default function Performance() {
               </div>
             </div>
             <div className="solvit-print-area" data-testid="review-view-modal" style={{ padding: '24px', fontFamily: 'Nunito Sans, sans-serif', color: '#191919' }}>
+              {viewReview.peer_reconciliation_required && <p role="note" aria-label="Replacement 360 result status">Replacement 360 pending: any existing scores shown here are historical results, preserved while HR reconciles the replacement feedback. They are not newly calculated replacement results.</p>}
               <div style={{ borderBottom: '3px solid #FF353F', paddingBottom: '12px', marginBottom: '20px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
                   <div>

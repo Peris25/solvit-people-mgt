@@ -173,15 +173,20 @@ async def archive(db, user, reference, body):
     return await archive_unused(db,user,reference,body)
 
 
+def notice_document(row,event,kind,recipient,title):
+    identity=key('v3-notice',tenant_of(row),row['id'],event,kind,recipient)
+    return {'_id':identity,'id':str(identity),'tenant_id':tenant_of(row),'category':'Performance',
+        'recipient_type':kind,'recipient_id':recipient,'title':title,'message':'Open the authorized performance item for details.',
+        'data':{**({'performance_peer_task_id':row['peer_task_id']} if row.get('peer_task_id') else
+                  {'performance_alignment_cycle_id':row['cycle_id']} if row.get('alignment') else
+                  {'performance_review_id':row.get('review_id') or row['id']}),
+                'employee_id':row.get('employee_id'),'cycle_id':row.get('cycle_id'),'performance_v3':True,'performance_event':event},
+        'is_read':False,'created_at':flow.now(),'v3_email_pending':outbound_email_enabled()}
+
+
 async def notice(db, row, event, kind, recipient, title):
-    identity = key('v3-notice', tenant_of(row), row['id'], event, kind, recipient)
-    await db.notifications.update_one({'_id': identity}, {'$setOnInsert': {'id': str(identity), 'tenant_id': tenant_of(row), 'category': 'Performance',
-        'recipient_type': kind, 'recipient_id': recipient, 'title': title, 'message': 'Open the authorized performance item for details.',
-        'data': {**({'performance_peer_task_id': row['peer_task_id']} if row.get('peer_task_id') else
-                   {'performance_alignment_cycle_id': row['cycle_id']} if row.get('alignment') else
-                   {'performance_review_id': row.get('review_id') or row['id']}),
-                 'employee_id': row.get('employee_id'), 'cycle_id': row.get('cycle_id'), 'performance_v3': True, 'performance_event': event},
-        'is_read': False, 'created_at': flow.now(), 'v3_email_pending': outbound_email_enabled()}}, upsert=True)
+    document=notice_document(row,event,kind,recipient,title)
+    await db.notifications.update_one({'_id':document['_id']},{'$setOnInsert':{key:value for key,value in document.items() if key!='_id'}},upsert=True)
 
 
 async def hr_notice(db, row, event, title):
@@ -269,7 +274,7 @@ def projection(row, user, employee):
     own = user.get('employee_id') in reference_ids(employee)
     hr = user.get('role') in flow.HR and not own
     manager = not own and is_direct_report(employee, user) and row.get('line_manager_id') in user_employee_aliases(user)
-    result = {k: deepcopy(row[k]) for k in ('id', 'employee_id', 'cycle_id', 'cycle_type', 'cycle_year', 'workflow_version', 'status', 'version', 'starts_on', 'self_due_on', 'peer_due_on', 'manager_due_on', 'review_due_on', 'section_a_kpis', 'group_weights', 'self_assessment', 'review_meeting', 'meeting_proposal', 'meeting_completed_at', 'ack_due_on', 'acknowledged_at', 'late_self_submission') if k in row}
+    result = {k: deepcopy(row[k]) for k in ('id', 'employee_id', 'cycle_id', 'cycle_type', 'cycle_year', 'workflow_version', 'status', 'version', 'starts_on', 'self_due_on', 'peer_due_on', 'manager_due_on', 'review_due_on', 'section_a_kpis', 'group_weights', 'self_assessment', 'review_meeting', 'meeting_proposal', 'meeting_completed_at', 'ack_due_on', 'acknowledged_at', 'late_self_submission', 'peer_replacement_round_id', 'peer_reconciliation_required') if k in row}
     try:
         result['self_submission_late'] = today() > date.fromisoformat(row['self_due_on'])
     except (KeyError, TypeError, ValueError):

@@ -73,6 +73,9 @@ async def report(db, user, reference):
     result = {'response_count': len(rows), 'score': round(sum(r['overall_alignment_score'] for r in rows) / len(rows), 2)}
     if hr:
         all_reviews = await db.performance_reviews.find(process.scoped(user, {'cycle_id': window['id'], 'workflow_version': 3, 'status': {'$nin': ['Archived', 'Cancelled']}})).to_list(None)
+        if any(r.get('peer_reconciliation_required') for r in all_reviews):
+            result['message']='Company talent density awaits HR reconciliation of the replacement 360 round.'
+            return result
         reviews = [r for r in all_reviews if flow.released(r)]
         workforce = await db.employees.find(process.tenant_query(process.tenant_of(user))).to_list(None)
         expected = {process.employee_key(e) for e in workforce if process.enabled(e) and process.fte(e)}

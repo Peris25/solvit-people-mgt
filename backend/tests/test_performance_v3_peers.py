@@ -12,6 +12,7 @@ from .test_profile_self_service import fixture, run
 
 def configured():
     db, users = fixture()
+    db.performance_cycles=Collection([{'_id':ObjectId(),'id':'cycle','tenant_id':'solvit','status':'Open','starts_on':'2026-11-01'}])
     db.performance_peer_tasks = Collection([{'_id': ObjectId(), 'id': 'task', 'tenant_id': 'solvit',
         'reviewer_employee_id': 'other', 'employee_id': 'staff', 'review_id': 'review',
         'cycle_id': 'cycle', 'status': 'Assigned', 'due_on': '2026-11-07'}])

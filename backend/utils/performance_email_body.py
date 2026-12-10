@@ -54,7 +54,9 @@ async def body(db, notification, recipient_id=None, *, saved_review=None, saved_
         return '\n\n'.join([greeting, f'Your Alignment Survey for {period} is ready. This is your own survey, separate from your self-review and any reviews you complete for colleagues.',
             'Open the survey and answer all 12 questions using the 1–5 scale.', deadline('Submit your survey by', row.get('self_due_on')), 'Use the link below to open Solvit People and complete the survey.'])
     if data.get('performance_peer_task_id'):
-        return '\n\n'.join([greeting, f'Please complete a confidential 360° peer review for {name} ({period}). This is feedback about your colleague, not your own self-review.',
+        round_note='HR has requested a replacement 360 round. Your earlier submission remains preserved. Complete this separate assigned review.' if (task or {}).get('round_id') else ''
+        if (task or {}).get('supersedes_task_id'):round_note='HR returned this peer review for correction. Your original submission remains preserved. Open the task to see the reason and your earlier answers.'
+        return '\n\n'.join([greeting, round_note, f'Please complete a confidential 360° peer review for {name} ({period}). This is feedback about your colleague, not your own self-review.',
             'Rate the five values from 0–10, answer the team-retention question, and add optional feedback. Submit when you are ready; your name is not shown with the feedback released to your colleague.',
             deadline('Submit your peer review by', (task or {}).get('due_on') or row.get('peer_due_on')), 'Use the link below to open the peer review in Solvit People.'])
     context = f'This is your own {period} performance review.' if own else f'This concerns {name}’s {period} performance review. '

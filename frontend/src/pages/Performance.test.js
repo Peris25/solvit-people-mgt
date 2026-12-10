@@ -256,3 +256,12 @@ test('executive assigned manager gets a clear assessment entry and opens the sco
   expect(container.textContent).not.toContain('Calculate and confirm HR assessment');
   expect(api.performanceV3Action).not.toHaveBeenCalled();
 });
+
+
+test('pending replacement results are clearly labelled in the printable review',async()=>{
+ useAuth.mockReturnValue({user:{role:'hr_admin',employee_id:'hr'}});
+ const row=review({workflow_version:3,employee_id:'staff',employee_name:'Employee',status:'Completed',scores_released:true,peer_reconciliation_required:true,overall_score:1.5});
+ api.getReviews.mockResolvedValue({data:[row]});api.getReview.mockResolvedValue({data:row});
+ await render(<Performance/>);await click('View');
+ expect(container.querySelector('.solvit-print-area [aria-label="Replacement 360 result status"]').textContent).toContain('historical results');
+});

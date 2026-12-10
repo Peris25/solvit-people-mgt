@@ -1,5 +1,6 @@
 """Idempotent portal reminders and event emails through the existing mail service."""
 import logging
+from fastapi import HTTPException
 from datetime import date, datetime, timedelta
 from utils import performance_v3 as process
 from utils.runtime_controls import background_jobs_enabled, outbound_email_enabled
@@ -23,6 +24,14 @@ async def deliver(db, tenant):
                 if window and window.get('status') in {'Archived','Cancelled'}:
                     await db.notifications.update_one({'_id':item['_id']},{'$set':{'v3_email_pending':False}})
                     continue
+            if data.get('performance_peer_task_id') and data.get('cycle_id'):
+                from utils import peer_rounds
+                if window and window.get('peer_round_id'):
+                    round=await peer_rounds.active(db,item,window)
+                    task=await db.performance_peer_tasks.find_one(process.scoped(item,{'id':data['performance_peer_task_id']}))
+                    if not task or not peer_rounds.effective(task,round):
+                        await db.notifications.update_one({'_id':item['_id']},{'$set':{'v3_email_pending':False}})
+                        continue
             if data.get('performance_peer_task_id'): suffix = '?peer=' + data['performance_peer_task_id']
             elif data.get('performance_alignment_cycle_id'): suffix = '?alignment=' + data['performance_alignment_cycle_id']
             else: suffix = '?review=' + data['performance_review_id']
@@ -58,8 +67,15 @@ async def daily(db):
                 await process.notice(db, row, 'deadline:' + deadline + ':' + process.today().isoformat(), 'employee', recipient, label if distance >= 0 else 'Performance action overdue — contact HR')
                 if distance < 0: await process.hr_notice(db, row, 'overdue:' + process.today().isoformat(), 'A performance action is overdue')
         if not row.get('released_at') and process.today() > date.fromisoformat(row['self_due_on']):
-            responses = await db.performance_peer_responses.find(process.scoped(row, {'review_id': row['id']})).to_list(3)
-            if len(responses) < 3:
+            from utils import peer_rounds
+            try:window=await process.cycle(db,row,row['cycle_id'])
+            except HTTPException as error:
+                if error.status_code in (404,409):continue
+                raise
+            round=await peer_rounds.active(db,row,window)
+            query={'review_id':row['id'],**(peer_rounds.response_filter(row,round) if round else {})}
+            responses = await db.performance_peer_responses.find(process.scoped(row,query)).to_list(3)
+            if len(responses) < 3 and (not round or process.today().isoformat()>round.get('collection_ends_on',round['due_on'])):
                 employee = await process.find_employee(db, row['employee_id'], process.tenant_of(row))
                 name = (employee or {}).get('full_name') or 'Employee'
                 await process.hr_notice(db, row, 'peer-shortfall:' + process.today().isoformat(), f'Week 1 peer review shortfall: {name} has {len(responses)} of 3 required responses')
@@ -87,6 +103,13 @@ async def daily(db):
                 await process.notice(db, {**row, 'alignment': True}, 'alignment-reminder:' + process.today().isoformat(), 'employee', row['employee_id'], 'Complete your Alignment Survey before its deadline')
     tasks = await db.performance_peer_tasks.find({'status': 'Assigned'}).to_list(None)
     for task in tasks:
+        from utils import peer_rounds
+        try:window=await process.cycle(db,task,task['cycle_id'])
+        except HTTPException as error:
+            if error.status_code in (404,409):continue
+            raise
+        round=await peer_rounds.active(db,task,window)
+        if round and not peer_rounds.effective(task,round):continue
         distance = (date.fromisoformat(task['due_on']) - process.today()).days
         if distance in (3, 1) or distance < 0:
             review = await db.performance_reviews.find_one(process.scoped(task, {'id': task['review_id']}))

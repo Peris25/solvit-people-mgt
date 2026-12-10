@@ -30,3 +30,23 @@ test('reopening a saved preview displays the stored plan without resampling assi
  expect(container.querySelector('input[type="date"]').value).toBe('2026-12-10');
  expect(api.previewPeerRound).not.toHaveBeenCalled();
 });
+
+
+test('HR activation is explicit and submitted replacement tasks can be returned without score disclosure',async()=>{
+ const available={...plan,activation_available:true,can_activate:true};
+ const active={...plan,active_round:{id:'round',submitted:1,assignments:5,collection_ends_on:'2026-12-20',tasks:[{id:'submitted-task',reviewer_name:'Reviewer',employee_name:'Colleague',relationship:'Peer',status:'Submitted'}]}};
+ api.getPeerRoundPreview.mockResolvedValueOnce({data:available}).mockResolvedValue({data:active});
+ api.performanceV3Action.mockResolvedValue({data:{status:'Active'}});
+ await act(async()=>root.render(<PeerRoundPreview cycles={[{id:'cycle',workflow_version:3,status:'Open',cycle_type:'Year_End',cycle_year:2026}]}/>));
+ await change(container.querySelector('select'),'cycle');
+ expect(api.performanceV3Action).not.toHaveBeenCalled();
+ const reason=container.querySelector('textarea');
+ await act(async()=>{Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(reason,'Redo skewed review assignments');reason.dispatchEvent(new Event('input',{bubbles:true}));});
+ await act(async()=>container.querySelector('input[type="checkbox"]').click());
+ const activation=[...container.querySelectorAll('form')].find(form=>form.textContent.includes('Activate this saved preview'));
+ await act(async()=>activation.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+ expect(api.performanceV3Action).toHaveBeenCalledWith('cycles','cycle','peer-round-activate',{preview_id:'preview',reason:'Redo skewed review assignments',confirmed:true});
+ expect(container.textContent).toContain('Full regeneration is locked');
+ expect(container.textContent).toContain('Return a replacement submission for correction');
+ expect(container.textContent).not.toContain('Individual scores');
+});

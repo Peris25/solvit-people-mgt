@@ -36,8 +36,8 @@ async def performance_handoffs(request: Request, company_scorecard: Optional[flo
         hold = row.get('nine_box_placement') == 'Culture_Risk'
         result.append({'employee_name': employee.get('full_name'), 'review_id': row['id'], 'period': f"{row['cycle_type']} {row['cycle_year']}",
             'final_score': row['overall_score'], 'values_hold': hold,
-            'multiplier': bonus_multiplier(row['overall_score'], company_scorecard, hold) if company_scorecard is not None else None,
-            'status': 'Finance review required; no payment calculated or executed'})
+            'multiplier': bonus_multiplier(row['overall_score'], company_scorecard, hold) if company_scorecard is not None and not row.get('peer_reconciliation_required') else None,
+            'status': 'Historical result: awaiting HR reconciliation of replacement 360 feedback; no new multiplier calculated' if row.get('peer_reconciliation_required') else 'Finance review required; no payment calculated or executed'})
     return result
 
 
