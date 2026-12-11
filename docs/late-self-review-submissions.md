@@ -11,3 +11,7 @@ The reason is displayed to the authorized employee, assigned manager and HR on t
 The form identifies a late review, states its final cutoff and requires the reason before final submission. Draft saving bypasses final-submit validation. A form crossing the deadline reveals the missing-reason field after the server response while retaining entered answers.
 
 Checks use synthetic reviews and mocked delivery: on-time boundary, required and whitespace-only reasons, last permissible day, cutoff rejection, incomplete drafts, protected statuses, metadata visibility and email copy.
+
+## Grace reopening approved 11 December 2026
+
+The verified Solvit Grace Finance account may complete its unsent Year End 2026 self-review through the existing review_due_on deadline, inclusive. This explicit employee-specific authorization does not rewrite any saved dates, answers, KPIs or status. A late reason remains required. Other employees and cycles retain the existing cutoff. Submitted, manager-scored and released reviews remain protected. The successful submission audit includes the authorized cutoff.

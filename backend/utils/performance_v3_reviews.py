@@ -37,9 +37,11 @@ async def self_assessment(db, user, reference, body):
         flow.fail('Only the employee may complete this self-assessment', 403)
     if row['status'] != 'Self_Draft': flow.fail('The self-assessment has already been submitted', 409)
     late = process.today() > date.fromisoformat(row['self_due_on'])
-    if late and process.today() > date.fromisoformat(row['manager_due_on']):
-        flow.fail(f"Late self-review submissions closed on {row['manager_due_on']}. Contact HR to review the cycle dates.", 409)
-    process.check_window(row, 'manager_due_on' if late else 'self_due_on')
+    from utils.self_review_extensions import deadline
+    self_cutoff = deadline(row, employee)
+    if late and process.today() > date.fromisoformat(self_cutoff):
+        flow.fail(f"Late self-review submissions closed on {self_cutoff}. Contact HR to review the cycle dates.", 409)
+    process.check_window({**row, 'self_submission_cutoff': self_cutoff}, 'self_submission_cutoff' if late else 'self_due_on')
     submit = body.get('submit', False)
     if not isinstance(submit, bool): flow.fail('Invalid submission action')
     late_reason = text(body.get('late_reason', row.get('late_self_reason_draft')), 'Reason for late self-review', required=submit) if late else ''
@@ -103,7 +105,7 @@ async def self_assessment(db, user, reference, body):
         assessment[field] = text(value.get(field), field.replace('_', ' '), required=submit)
     update = {'self_assessment': assessment}
     if late:
-        if submit: update['late_self_submission'] = {'reason': late_reason, 'original_due_on': row['self_due_on'], 'submitted_at': flow.now(), 'submitted_by': user['id']}
+        if submit: update['late_self_submission'] = {'reason': late_reason, 'original_due_on': row['self_due_on'], 'submitted_at': flow.now(), 'submitted_by': user['id'], 'authorized_until': self_cutoff}
         else: update['late_self_reason_draft'] = late_reason
     if submit: update.update(status='Self_Submitted', self_submitted_at=flow.now())
     saved = await process.save(db, user, row, update, 'self.submitted' if submit else 'self.saved')

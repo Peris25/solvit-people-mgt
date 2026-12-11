@@ -279,7 +279,8 @@ def projection(row, user, employee):
         result['self_submission_late'] = today() > date.fromisoformat(row['self_due_on'])
     except (KeyError, TypeError, ValueError):
         result['self_submission_late'] = False
-    result['late_self_submit_until'] = row.get('manager_due_on')
+    from utils.self_review_extensions import deadline
+    result['late_self_submit_until'] = deadline(row, employee)
     result['manager_submission_late'] = today().isoformat() > row.get('manager_due_on', '9999-12-31')
     result['late_manager_submit_until'] = row.get('review_due_on') or row.get('manager_due_on')
     if hr or manager:

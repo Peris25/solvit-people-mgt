@@ -205,3 +205,30 @@ def test_manager_actual_is_preserved_when_older_client_omits_optional_field():
     with patch.object(process,'record',AsyncMock(return_value=(row,employee))),patch.object(process,'today',return_value=date(2026,11,9)),patch.object(process,'save',side_effect=save):
         result=run(reviews.manager_assessment(db,users['manager'],row['id'],{'expected_version':'original','actuals':{'quality':{'score':1.5,'comment':''}},'submit':False}))
         assert result['manager_assessment']['actuals']['quality']['manager_actual']==85
+
+
+@pytest.mark.parametrize('email,day,allowed', [('gmungai@solvit.co.ke',11,True),('gmungai@solvit.co.ke',20,True),('gmungai@solvit.co.ke',21,False),('other@example.com',11,False)])
+def test_explicit_grace_reopening_is_scoped_bounded_and_preserves_original_dates(email,day,allowed):
+    db,users=fixture();employee={**db.employees.docs[0],'work_email':email,'tenant_id':'solvit'}
+    row={**review(),'tenant_id':'solvit','cycle_type':'Year_End','cycle_year':2026,'self_due_on':'2026-11-29','manager_due_on':'2026-12-06','review_due_on':'2026-12-20'}
+    body={**self_payload(),'late_reason':'Approved late submission following access issue'}
+    before=deepcopy(row)
+    async def save(db,user,original,update,event):return {**original,**deepcopy(update)}
+    with patch.object(process,'record',AsyncMock(return_value=(row,employee))),patch.object(process,'today',return_value=date(2026,12,day)),patch.object(process,'evidence',AsyncMock(return_value=[])),patch.object(process,'save',side_effect=save) as saved,patch.object(process,'notice',AsyncMock()),patch.object(process,'hr_notice',AsyncMock()):
+        if not allowed:
+            with pytest.raises(HTTPException):run(reviews.self_assessment(db,users['staff'],row['id'],body))
+            saved.assert_not_awaited()
+        else:
+            result=run(reviews.self_assessment(db,users['staff'],row['id'],body))
+            assert result['status']=='Self_Submitted' and result['late_self_submission']['authorized_until']=='2026-12-20'
+            assert result['late_self_submit_until']=='2026-12-06'  # no extension after submission
+            assert result['self_assessment']['actuals']['quality']['actual']==90
+        assert row==before
+
+
+def test_grace_reopening_cannot_apply_to_another_tenant_cycle_or_manager_scored_review():
+    from utils.self_review_extensions import deadline
+    row={**review(),'tenant_id':'solvit','cycle_type':'Year_End','cycle_year':2026,'manager_due_on':'2026-12-06','review_due_on':'2026-12-20'}
+    employee={'tenant_id':'solvit','work_email':'gmungai@solvit.co.ke'}
+    for change in ({'tenant_id':'other'},{'cycle_type':'Probation'},{'cycle_year':2027},{'manager_submitted_at':'2026-12-07'},{'released_at':'2026-12-07'},{'status':'Manager_Submitted'}):
+        assert deadline({**row,**change},employee)=='2026-12-06'
