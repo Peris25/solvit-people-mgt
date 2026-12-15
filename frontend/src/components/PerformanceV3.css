@@ -105,3 +105,22 @@
 .performance-v3 .pv-manager-actual { min-width:130px; }
 .performance-v3 .pv-manager-actual label { font-size:12px; }
 .performance-v3 .pv-manager-comment { box-sizing:border-box; min-height:112px; min-width:260px; resize:vertical; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.5; }
+
+/* Keep each employee response beside its manager input, without a wide grid. */
+.performance-v3 .pv-manager-entry-table { display:block; min-width:0; }
+.performance-v3 .pv-manager-entry-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.performance-v3 .pv-manager-entry-table tbody { display:grid; gap:20px; }
+.performance-v3 .pv-manager-entry-table tr { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px 24px; padding:20px; border:1px solid #e2e8f0; border-radius:14px; }
+.performance-v3 .pv-manager-entry-table th[scope=row],.performance-v3 .pv-manager-entry-table td { display:block; min-width:0; padding:0; border:0; overflow-wrap:anywhere; font-size:15px; }
+.performance-v3 .pv-manager-entry-table th[scope=row] { grid-column:1/-1; font-size:18px; }
+.performance-v3 .pv-manager-entry-table td[data-label="Target"],.performance-v3 .pv-manager-entry-table td[data-label="Manager comment"] { grid-column:1/-1; }
+.performance-v3 .pv-manager-entry-table td::before { content:attr(data-label); display:block; font-size:13px; font-weight:700; margin-bottom:8px; }
+.performance-v3 .pv-manager-entry-table .pv-manager-score-cell { padding:12px; border-radius:10px; }
+.performance-v3 .pv-manager-entry-table input,.performance-v3 .pv-manager-entry-table select { box-sizing:border-box; min-width:0; min-height:48px; font-size:16px; }
+.performance-v3 .pv-manager-entry-table .pv-manager-comment { min-width:0; width:100%; min-height:160px; font-size:16px; }
+.performance-v3 .pv-manager-entry-table label { margin:0; }
+.performance-v3 .pv-manager-entry-table td:last-child { min-width:0; }
+@media(max-width:600px) {
+  .performance-v3 .pv-manager-entry-table tr { grid-template-columns:minmax(0,1fr); padding:14px; }
+  .performance-v3 .pv-manager-actions { flex-wrap:wrap; }
+}

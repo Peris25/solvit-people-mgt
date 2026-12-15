@@ -309,7 +309,7 @@ export default function Performance() {
       {viewReview && (ownEditableReview||viewReview.manager_led_probation) && <EmployeeSelfReviewDialog review={viewReview} onUpdated={load} onClose={() => setViewReview(null)} />}
       {viewReview && !ownEditableReview && !viewReview.manager_led_probation && (
         <div className="solvit-no-print" style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '24px' }}>
-          <div style={{ backgroundColor: '#fff', width: '720px', maxHeight: '90vh', overflowY: 'auto', border: '1px solid rgba(25,25,25,0.15)' }}>
+          <div className="performance-review-dialog" role="dialog" aria-modal="true" aria-label="Performance Review" style={{ backgroundColor: '#fff', width: '100%', maxWidth: 'none', minWidth: 0, maxHeight: '96vh', overflowY: 'auto', border: '1px solid rgba(25,25,25,0.15)' }}>
             <div className="solvit-no-print" style={{ padding: '18px 24px', borderBottom: '1px solid rgba(25,25,25,0.08)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <h3 style={{ margin: 0, fontFamily: 'Barlow', fontWeight: 900, letterSpacing: '-0.02em' }}>Performance Review</h3>
               <div style={{ display: 'flex', gap: '8px' }}>
