@@ -23,13 +23,9 @@ def collection_state(review, window, original_due_on=None):
         return state
     try:
         original=date.fromisoformat(review.get('peer_due_on') or original_due_on or window['peer_due_on'])
-        cutoff=max(original,date.fromisoformat(review.get('manager_due_on') or window.get('manager_due_on') or original.isoformat()))
-        end=review.get('review_due_on') or window.get('ends_on')
-        if end:cutoff=min(cutoff,date.fromisoformat(end))
-        state.update(is_late=process.today()>original,late_submit_until=cutoff.isoformat(),original_due_on=original.isoformat())
+        state.update(is_late=process.today()>original,late_submit_until=None,original_due_on=original.isoformat())
         if window.get('status')!='Open':state['unavailable_reason']='This review cycle is not open.'
         elif process.today()<date.fromisoformat(window['starts_on']):state['unavailable_reason']='Peer review has not opened yet.'
-        elif process.today()>cutoff:state['unavailable_reason']='The late peer-review deadline has passed. Contact HR to check the cycle dates.'
         else:state['can_submit']=True
     except (KeyError,TypeError,ValueError):
         state['unavailable_reason']='HR needs to check the peer-review dates for this cycle.'
@@ -111,7 +107,7 @@ async def submit(db, user, reference, body):
         response={'_id':process.key('v3-response',process.tenant_of(user),task['id']),'tenant_id':process.tenant_of(user),
                   'review_id':task['review_id'],'cycle_id':task['cycle_id'],'round_id':task['round_id'],'scores':scores,'retain':float(retain),
                   'relationship':relationship,'comment':comment.strip(),**comments}
-        return await peer_rounds.submit_response(db,user,task,response)
+        return await peer_rounds.submit_response(db,user,task,response,{'reason':late_reason,'original_due_on':state['original_due_on'],'submitted_at':flow.now(),'submitted_by':user['id']} if state['is_late'] else None)
     # CAS prevents a second worker submitting the same assignment. Do not remove
     # this claim automatically following an uncertain database/network outcome.
     claimed = await db.performance_peer_tasks.update_one({'_id': task['_id'], 'status': 'Assigned'}, {'$set': {'status': 'Submitting'}})
@@ -190,8 +186,8 @@ async def collection_open(db, user, task):
         if not review or review.get('status') in {'Archived','Cancelled'}:flow.fail('This colleague no longer has an eligible review.',409)
         if review.get('peer_replacement_frozen'):flow.fail('HR has frozen these replacement responses for result reconciliation. Existing answers are preserved.',409)
         if review.get('peer_replacement_round_id')!=round['id'] or not review.get('peer_reconciliation_required'):flow.fail('Replacement results for this colleague have been finalized or need administrator recovery.',409)
-        if not round['starts_on']<=process.today().isoformat()<=task['due_on']:flow.fail('This replacement peer-review task is outside its dates. Contact HR.',409)
-        return {'can_submit':True,'is_late':False,'late_submit_until':task['due_on'],'original_due_on':task['due_on']}
+        if process.today().isoformat()<round['starts_on']:flow.fail('This replacement peer-review task has not opened yet.',409)
+        return {'can_submit':True,'is_late':process.today().isoformat()>task['due_on'],'late_submit_until':None,'original_due_on':task['due_on']}
     if task.get('round_id'):flow.fail('The replacement round needs administrator recovery.',409)
     state=collection_state(review,window,task.get('due_on'))
     if not state['can_submit']:flow.fail(state['unavailable_reason'],409)

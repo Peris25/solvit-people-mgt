@@ -263,7 +263,7 @@ async def meeting_date_options(db, user, reference):
     dates = []
     for offset in range(1, 31):
         candidate = (today + timedelta(days=offset)).isoformat()
-        if row.get('workflow_version') == 3 and not row['manager_due_on'] < candidate <= row['review_due_on']:
+        if row.get('workflow_version') == 3 and candidate <= row['manager_due_on']:
             continue
         if candidate in meeting_days or any(str(l.get("start_date", ""))[:10] <= candidate <= str(l.get("end_date", ""))[:10] for l in leaves):
             continue

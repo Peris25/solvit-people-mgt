@@ -106,6 +106,8 @@ def test_company_talent_density_uses_50_30_20_and_all_fte_coverage():
     for _ in range(3):
         run(db.survey_responses.insert_one({'tenant_id':'solvit','cycle_id':cycle['id'],'performance_workflow_version':3,'overall_alignment_score':76}))
     with patch.object(process,'today',return_value=date(2026,12,7)):
+        cycle['alignment_collection_closed_at']='2026-12-07T00:00:00Z'
+        db.performance_cycles.docs[0]['alignment_collection_closed_at']='2026-12-07T00:00:00Z'
         result=run(alignment.report(db,users['hr'],cycle['id']))
         assert result['weights']==[50,30,20] and result['talent_density']==73.2
         assert result['components']=={'primary_stars_core_pct':80,'secondary_values_avg_pct':60,'alignment_survey_pct':76}

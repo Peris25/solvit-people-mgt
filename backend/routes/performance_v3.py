@@ -121,6 +121,7 @@ async def mutate(kind: str, reference: str, action: str, request: Request, backg
             result=await return_for_correction(db,user,reference,body)
         elif kind == 'cycles' and action == 'archive': result = await process.archive(db, user, reference, body)
         elif kind == 'cycles' and action == 'feedback': result = await admin.company_feedback(db, user, reference, body)
+        elif kind == 'cycles' and action == 'alignment-close': result = await alignment.close_collection(db,user,reference,body)
         elif kind == 'cycles' and action == 'alignment':
             process.fields(body, {'answers', 'late_reason'}); result = await alignment.submit(db, user, reference, body.get('answers'), body.get('late_reason'))
         elif kind == 'peers' and action == 'submit': result = await peers.submit(db, user, reference, body)

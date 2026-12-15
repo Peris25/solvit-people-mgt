@@ -123,7 +123,7 @@ def test_draft_accepts_blank_numeric_fields_but_preserves_valid_zero():
 @pytest.mark.parametrize('day,submit,reason,allowed',[
     (7,True,'',True),(8,True,'',False),(8,True,'   ',False),
     (8,True,'I was unable to access the portal.',True),(14,True,'Work travel delayed completion.',True),
-    (15,True,'Work travel delayed completion.',False),(8,False,'',True),
+    (15,True,'Work travel delayed completion.',True),(8,False,'',True),
 ])
 def test_late_self_review_requires_reason_and_respects_manager_window(day,submit,reason,allowed):
     db,users=fixture();employee=db.employees.docs[0];row=review();body=self_payload();body.update(submit=submit,late_reason=reason)
@@ -159,7 +159,7 @@ def test_late_permission_never_overwrites_submitted_or_released_reviews():
     (14,True,'',True), (15,True,'',False), (15,True,'   ',False),
     (15,True,'Employee submitted at the deadline.',True),
     (28,True,'Approved delayed assessment.',True),
-    (29,True,'Too late.',False), (15,False,'',True),
+    (29,True,'Approved late completion.',True), (15,False,'',True),
 ])
 def test_late_manager_assessment_has_reason_cutoff_and_hr_notification(day,submit,reason,allowed):
     db, users = fixture(); employee = db.employees.docs[0]
@@ -207,8 +207,8 @@ def test_manager_actual_is_preserved_when_older_client_omits_optional_field():
         assert result['manager_assessment']['actuals']['quality']['manager_actual']==85
 
 
-@pytest.mark.parametrize('email,day,allowed', [('gmungai@solvit.co.ke',11,True),('gmungai@solvit.co.ke',20,True),('gmungai@solvit.co.ke',21,False),('other@example.com',11,False)])
-def test_explicit_grace_reopening_is_scoped_bounded_and_preserves_original_dates(email,day,allowed):
+@pytest.mark.parametrize('email,day,allowed', [('gmungai@solvit.co.ke',11,True),('gmungai@solvit.co.ke',20,True),('gmungai@solvit.co.ke',21,True),('other@example.com',11,True)])
+def test_reason_based_reopening_applies_to_all_owners_and_preserves_original_dates(email,day,allowed):
     db,users=fixture();employee={**db.employees.docs[0],'work_email':email,'tenant_id':'solvit'}
     row={**review(),'tenant_id':'solvit','cycle_type':'Year_End','cycle_year':2026,'self_due_on':'2026-11-29','manager_due_on':'2026-12-06','review_due_on':'2026-12-20'}
     body={**self_payload(),'late_reason':'Approved late submission following access issue'}
@@ -220,15 +220,7 @@ def test_explicit_grace_reopening_is_scoped_bounded_and_preserves_original_dates
             saved.assert_not_awaited()
         else:
             result=run(reviews.self_assessment(db,users['staff'],row['id'],body))
-            assert result['status']=='Self_Submitted' and result['late_self_submission']['authorized_until']=='2026-12-20'
-            assert result['late_self_submit_until']=='2026-12-06'  # no extension after submission
+            assert result['status']=='Self_Submitted' and result['late_self_submission']['deadline_override'] is True
+            assert result['late_self_submit_until'] is None
             assert result['self_assessment']['actuals']['quality']['actual']==90
         assert row==before
-
-
-def test_grace_reopening_cannot_apply_to_another_tenant_cycle_or_manager_scored_review():
-    from utils.self_review_extensions import deadline
-    row={**review(),'tenant_id':'solvit','cycle_type':'Year_End','cycle_year':2026,'manager_due_on':'2026-12-06','review_due_on':'2026-12-20'}
-    employee={'tenant_id':'solvit','work_email':'gmungai@solvit.co.ke'}
-    for change in ({'tenant_id':'other'},{'cycle_type':'Probation'},{'cycle_year':2027},{'manager_submitted_at':'2026-12-07'},{'released_at':'2026-12-07'},{'status':'Manager_Submitted'}):
-        assert deadline({**row,**change},employee)=='2026-12-06'

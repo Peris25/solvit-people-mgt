@@ -102,7 +102,7 @@ export default function PeerReviewSelector({ initialTaskId = '', onSubmitted }) 
         <option value="">Select a colleague…</option>{available.map(t => <option key={t.id} value={t.id}>{[t.employee_name, t.role_title, t.department].filter(Boolean).join(' — ')}</option>)}
       </select></label>}{!automatic && <p>Changing the colleague clears unsaved ratings.</p>}
       {selected && <fieldset disabled={busy}><legend>Reviewing {selected.employee_name} · Due {selected.due_on}</legend>{selected.returned_reason&&<p className="pv-note">HR requested a correction: {selected.returned_reason}. Your earlier submission is preserved; check the restored answers and submit this correction when ready.</p>}
-        {selected.is_late&&<p className="pv-note" role="note">The original peer-review deadline has passed. Late feedback is accepted until {selected.late_submit_until||'the manager deadline'}, provided the results have not been finalized. Enter a reason below before submitting.</p>}
+        {selected.is_late&&<p className="pv-note" role="note">The original peer-review deadline has passed. Late feedback is accepted with a reason until HR finalizes or freezes the results. Enter a reason below before submitting.</p>}
         <p>Score 0–10: 10 = exemplary, 0 = never observed. Answers are confidential. Only averages from at least three responses are shared; individual responses are not shown to HR or the manager.</p>
         {questions.map((question, index) => <fieldset className="peer-rating" key={question}>
           <legend><strong>{VALUE_NAMES[index]}</strong><br />{question} <span aria-hidden="true">*</span></legend>

@@ -75,7 +75,7 @@ test('late peer review requires a reason, permits drafts, and submits the reason
  const peers=['one','two','three','four','five'].map(id=>({...task(id,id),is_late:true,late_submit_until:'2099-11-14'}));
  api.getPerformanceV3Tasks.mockResolvedValue(data(peers));await render();
  await change(container.querySelector('[aria-label="Colleague to review"]'),'one');
- expect(container.textContent).toContain('Late feedback is accepted until 2099-11-14');
+ expect(container.textContent).toContain('Late feedback is accepted with a reason until HR finalizes or freezes the results');
  await act(async()=>[...container.querySelectorAll('button')].find(button=>button.textContent==='Save draft').click());
  expect(api.performanceV3Action).toHaveBeenCalledWith('peers','one','draft',expect.objectContaining({late_reason:''}));
  for(const radio of container.querySelectorAll('input[type="radio"][value="8"]'))await act(async()=>radio.click());

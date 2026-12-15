@@ -7,12 +7,9 @@ from utils.employee_access import personal_grant
 
 def collection_state(window):
     original = date.fromisoformat(window['self_due_on'])
-    cutoff = max(original, date.fromisoformat(window.get('manager_due_on') or window['self_due_on']))
-    if window.get('ends_on'):
-        cutoff = min(cutoff, date.fromisoformat(window['ends_on']))
     today = process.today()
-    return {'can_submit': window.get('status') == 'Open' and date.fromisoformat(window['starts_on']) <= today <= cutoff,
-            'is_late': today > original, 'late_submit_until': cutoff.isoformat()}
+    return {'can_submit': window.get('status') == 'Open' and not window.get('alignment_collection_closed_at') and date.fromisoformat(window['starts_on']) <= today,
+            'is_late': today > original, 'late_submit_until': None}
 
 
 async def windows(db, user):
@@ -60,7 +57,7 @@ async def report(db, user, reference):
     grant = personal_grant(user, 'M05')
     window = await process.cycle(db, user, reference)
     if window.get('workflow_version') != 3: flow.fail('Choose a V3 cycle', 409)
-    if process.today() <= date.fromisoformat(collection_state(window)['late_submit_until']): flow.fail('Results are unavailable while the survey is open', 409)
+    if not window.get('alignment_collection_closed_at'): flow.fail('HR must close Alignment collection before anonymous results are shown. Late answers remain accepted with a reason until collection is closed.',409)
     hr = user.get('role') in flow.HR
     if not hr and grant.get('scope') not in {'own_team', 'own_reports'} and user.get('role') not in {'line_manager', 'general_manager', 'it_admin'}:
         flow.fail('Manager or HR reporting permission required', 403)
@@ -94,3 +91,18 @@ async def report(db, user, reference):
             result['fte_count'] = len(expected)
         else: result['message'] = 'Company talent density awaits released reviews for all eligible staff'
     return result
+
+
+async def close_collection(db,user,reference,body):
+    flow.require_hr(user);process.fields(body,{'confirmed','reason'})
+    if body.get('confirmed') is not True:flow.fail('Confirm that Alignment collection should close before final results are shown.')
+    reason=flow.text(body.get('reason'),'Reason for closing Alignment collection')
+    window=await process.cycle(db,user,reference)
+    if window.get('workflow_version')!=3:flow.fail('Choose a V3 cycle.',409)
+    if window.get('alignment_collection_closed_at'):return {'status':'Closed','already_closed':True}
+    if window.get('status')!='Open' or process.today()<=date.fromisoformat(window['self_due_on']):flow.fail('Close Alignment collection after the original submission deadline.',409)
+    async with await db.client.start_session() as session:
+        async with session.start_transaction():
+            await db.performance_cycles.update_one({'_id':window['_id']},{'$set':{'alignment_collection_closed_at':flow.now(),'alignment_collection_closed_by':user['id'],'alignment_close_reason':reason}},session=session)
+            await db.audit_logs.insert_one({'tenant_id':process.tenant_of(user),'event':'performance.v3.alignment.closed','entity_id':window['id'],'actor_id':user['id'],'timestamp':flow.now(),'metadata':{'reason':reason}},session=session)
+    return {'status':'Closed'}

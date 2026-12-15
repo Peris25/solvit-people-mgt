@@ -119,6 +119,8 @@ def test_alignment_reuses_surveys_is_anonymous_and_needs_three_responses():
     stored = db.survey_responses.docs[0]
     assert not {'respondent_id', 'subject_id', 'employee_id', 'submitted_at'} & set(stored)
     with patch.object(process, 'today', return_value=date(2026, 12, 14)):
+        cycle['alignment_collection_closed_at']='2026-12-14T00:00:00Z'
+        db.performance_cycles.docs[0]['alignment_collection_closed_at']='2026-12-14T00:00:00Z'
         assert run(alignment.report(db, users['hr'], cycle['id']))['score'] is None
 
 
@@ -146,7 +148,7 @@ def test_alignment_late_reason_and_cutoff_keep_answers_anonymous():
         with pytest.raises(HTTPException):
             run(alignment.report(db, users['hr'], cycle['id']))
     with patch.object(process, 'today', return_value=date(2026, 12, 14)):
-        assert not run(alignment.windows(db, users['staff']))[0]['can_submit']
+        assert run(alignment.windows(db, users['staff']))[0]['can_submit']
         with pytest.raises(HTTPException):
             run(alignment.submit(db, users['staff'], cycle['id'], answers, 'Too late'))
 

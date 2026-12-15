@@ -177,7 +177,7 @@ async def return_for_correction(db,user,reference,body):
     return {'status':'Returned','task_id':child['id']}
 
 
-async def submit_response(db,user,task,response):
+async def submit_response(db,user,task,response,late_submission=None):
     """Atomic completion for replacement tasks; the original-round writer is unchanged."""
     async with await db.client.start_session() as session:
         async with session.start_transaction():
@@ -186,7 +186,7 @@ async def submit_response(db,user,task,response):
             result=await db.performance_peer_tasks.update_one({'_id':task['_id'],'status':'Assigned'},{'$set':{'status':'Submitting'}},session=session)
             if result.modified_count!=1:flow.fail('This replacement review is already being submitted.',409)
             await db.performance_peer_responses.insert_one(response,session=session)
-            await db.performance_peer_tasks.update_one({'_id':task['_id'],'status':'Submitting'},{'$set':{'status':'Submitted'},'$unset':{'draft':''}},session=session)
+            await db.performance_peer_tasks.update_one({'_id':task['_id'],'status':'Submitting'},{'$set':{'status':'Submitted',**({'late_submission':late_submission} if late_submission else {})},'$unset':{'draft':''}},session=session)
             await db.audit_logs.insert_one({'tenant_id':process.tenant_of(user),'event':'performance.v3.peer.completed','entity_id':task['id'],'actor_id':user['id'],'timestamp':flow.now(),
-                'metadata':{'cycle_id':task['cycle_id'],'round_id':task['round_id']}},session=session)
+                'metadata':{'cycle_id':task['cycle_id'],'round_id':task['round_id'],**({'deadline_override':late_submission} if late_submission else {})}},session=session)
     return {'status':'Submitted'}

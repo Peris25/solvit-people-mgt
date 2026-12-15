@@ -139,5 +139,7 @@ def test_partial_cycle_is_not_published_as_company_talent_density():
         run(db.survey_responses.insert_one({'tenant_id': 'solvit', 'cycle_id': cycle['id'], 'performance_workflow_version': 3,
             'overall_alignment_score': 100, 'line_manager_id': 'manager'}))
     with patch.object(process, 'today', return_value=date(2026, 12, 14)):
+        cycle['alignment_collection_closed_at']='2026-12-14T00:00:00Z'
+        db.performance_cycles.docs[0]['alignment_collection_closed_at']='2026-12-14T00:00:00Z'
         result = run(alignment.report(db, users['hr'], cycle['id']))
     assert result['score'] == 100 and 'talent_density' not in result

@@ -287,7 +287,7 @@ const completedSelf=()=>({actuals:{quality:{actual:1,self_score:1}},values:Array
 
 test('late self-review requires a reason before submitting and sends it with the complete assessment',async()=>{
  await render(<PerformanceV3Review review={review({can_self_assess:true,self_submission_late:true,late_self_submit_until:'2099-11-14',self_assessment:completedSelf()})} onUpdated={jest.fn()}/>);
- expect(container.textContent).toContain('You may submit late until 2099-11-14');
+ expect(container.textContent).toContain('You may submit late with a recorded reason');
  await click('Submit to line manager');expect(api.performanceV3Action).not.toHaveBeenCalled();
  expect(container.querySelector('[role="alert"]').textContent).toContain('Reason for late self-review');
  await change(container.querySelector('[aria-label="Reason for late self-review"]'),'I was unable to access the portal.');
@@ -320,7 +320,7 @@ test('late manager form requires a reason but still allows draft saving', async 
   await render(<PerformanceV3Review review={review({status:'Self_Submitted', can_manage:true, manager_submission_late:true, late_manager_submit_until:'2099-11-28', self_assessment:{actuals:{quality:{actual:1,self_score:1}},values:[],accomplishments:[]}})} onUpdated={jest.fn()} />);
   const reason = [...container.querySelectorAll('textarea')].find(input => input.parentElement.textContent.includes('Reason for late manager assessment'));
   expect(reason.required).toBe(true);
-  expect(container.textContent).toContain('You may submit late until 2099-11-28');
+  expect(container.textContent).toContain('You may submit late with a recorded reason');
   await click('Save draft');
   expect(api.performanceV3Action).toHaveBeenCalledWith('reviews','review','manager',expect.objectContaining({submit:false,late_reason:''}));
   await change(reason,'Employee submitted on the final day.');
@@ -351,4 +351,19 @@ test('manager actual and multiline comments save separately from employee actual
   await click('Save draft');
   expect(api.performanceV3Action).toHaveBeenCalledWith('reviews','review','manager',expect.objectContaining({submit:false,actuals:{quality:expect.objectContaining({manager_actual:2,score:1.5,comment:'First observation.\nSecond observation with the verified result.'})}}));
   expect(container.querySelector('.pv-section-a-total strong').textContent).toBe('1.50');
+});
+
+
+test('meeting after the review deadline has no date ceiling and requires an override reason',async()=>{
+ await render(<PerformanceV3Review review={review({can_manage:true,status:'HR_Reviewed'})} onUpdated={jest.fn()}/>);
+ const date=container.querySelector('input[type="datetime-local"]');
+ expect(date.max).toBe('');
+ await change(date,'2099-12-01T10:00');
+ const reason=[...container.querySelectorAll('textarea')].find(input=>input.parentElement.textContent.includes('Reason for a meeting after the review deadline'));
+ expect(reason.required).toBe(true);
+ await change(reason,'Employee and manager availability');
+ const location=[...container.querySelectorAll('input')].find(input=>input.parentElement.textContent.includes('Location / meeting details'));
+ await change(location,'Office');
+ await act(async()=>date.closest('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+ expect(api.performanceV3Action).toHaveBeenCalledWith('reviews','review','propose',expect.objectContaining({late_reason:'Employee and manager availability'}));
 });

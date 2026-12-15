@@ -37,11 +37,7 @@ async def self_assessment(db, user, reference, body):
         flow.fail('Only the employee may complete this self-assessment', 403)
     if row['status'] != 'Self_Draft': flow.fail('The self-assessment has already been submitted', 409)
     late = process.today() > date.fromisoformat(row['self_due_on'])
-    from utils.self_review_extensions import deadline
-    self_cutoff = deadline(row, employee)
-    if late and process.today() > date.fromisoformat(self_cutoff):
-        flow.fail(f"Late self-review submissions closed on {self_cutoff}. Contact HR to review the cycle dates.", 409)
-    process.check_window({**row, 'self_submission_cutoff': self_cutoff}, 'self_submission_cutoff' if late else 'self_due_on')
+    if process.today() < date.fromisoformat(row['starts_on']):flow.fail('This self-review has not opened yet.',409)
     submit = body.get('submit', False)
     if not isinstance(submit, bool): flow.fail('Invalid submission action')
     late_reason = text(body.get('late_reason', row.get('late_self_reason_draft')), 'Reason for late self-review', required=submit) if late else ''
@@ -105,7 +101,7 @@ async def self_assessment(db, user, reference, body):
         assessment[field] = text(value.get(field), field.replace('_', ' '), required=submit)
     update = {'self_assessment': assessment}
     if late:
-        if submit: update['late_self_submission'] = {'reason': late_reason, 'original_due_on': row['self_due_on'], 'submitted_at': flow.now(), 'submitted_by': user['id'], 'authorized_until': self_cutoff}
+        if submit: update['late_self_submission'] = {'reason': late_reason, 'original_due_on': row['self_due_on'], 'submitted_at': flow.now(), 'submitted_by': user['id'], 'deadline_override': True}
         else: update['late_self_reason_draft'] = late_reason
     if submit: update.update(status='Self_Submitted', self_submitted_at=flow.now())
     saved = await process.save(db, user, row, update, 'self.submitted' if submit else 'self.saved')
@@ -123,10 +119,7 @@ async def manager_assessment(db, user, reference, body):
         flow.fail('Only the assigned line manager may assess this employee', 403)
     if row['status'] != 'Self_Submitted': flow.fail('The employee must submit first', 409)
     late = process.today() > date.fromisoformat(row['manager_due_on'])
-    cutoff = row.get('review_due_on') or row['manager_due_on']
-    if process.today() > date.fromisoformat(cutoff):
-        flow.fail(f'Manager submissions closed on {cutoff}. Contact HR for help.', 409)
-    process.check_window(row, 'review_due_on' if late and row.get('review_due_on') else 'manager_due_on')
+    if process.today() < date.fromisoformat(row['starts_on']):flow.fail('This manager assessment has not opened yet.',409)
     # Manager assessment begins after the employee/peer assessment week.
     if process.today() <= date.fromisoformat(row['self_due_on']): flow.fail('Manager assessment opens in Week 2', 409)
     submit = body.get('submit', True)
@@ -218,14 +211,17 @@ async def meeting(db, user, reference, body, action):
         if not is_direct_report(employee, user) or row['line_manager_id'] not in process.user_employee_aliases(user): flow.fail('Only the assigned manager may propose the meeting', 403)
     else: flow.require_hr(user)
     if action in {'propose', 'schedule'}:
-        process.fields(body, {'expected_version', 'scheduled_at', 'location'})
+        process.fields(body, {'expected_version', 'scheduled_at', 'location', 'late_reason'})
         try:
             scheduled = datetime.fromisoformat(body['scheduled_at'].replace('Z', '+00:00'))
             if scheduled.tzinfo is None: raise ValueError()
             meeting_day = scheduled.astimezone(timezone(timedelta(hours=3))).date()
-            if scheduled <= process.instant() or not date.fromisoformat(row['manager_due_on']) < meeting_day <= date.fromisoformat(row['review_due_on']): raise ValueError()
+            if scheduled <= process.instant() or meeting_day <= date.fromisoformat(row['manager_due_on']): raise ValueError()
         except (KeyError, TypeError, ValueError): flow.fail('Choose a future meeting in Weeks 3–4, including timezone')
         values = {'scheduled_at': scheduled.isoformat(), 'location': text(body.get('location'), 'meeting location')}
+        if meeting_day > date.fromisoformat(row['review_due_on']):
+            values['deadline_override']={'reason':text(body.get('late_reason'),'Reason for a meeting after the review deadline'),'original_due_on':row['review_due_on'],'recorded_at':flow.now(),'recorded_by':user['id']}
+
         field = 'meeting_proposal' if action == 'propose' else 'review_meeting'
         saved = await process.save(db, user, row, {field: values}, 'meeting.' + action)
         if action == 'propose': await process.hr_notice(db, saved, 'meeting-proposed:' + values['scheduled_at'], 'Manager proposed a review meeting; arrange it manually')
