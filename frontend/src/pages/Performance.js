@@ -1,3 +1,4 @@
+import ReviewPdfButton from '../components/ReviewPdfButton';
 import ActionButton from '../components/ActionButton';
 import TalentDensityCard from '../components/TalentDensityCard';
 import React, { useState, useEffect, useCallback } from 'react';
@@ -84,12 +85,6 @@ export default function Performance() {
     }
     const emp = employees.find(e => e.id === r.employee_id);
     setViewEmpName(r.employee_name || emp?.full_name || 'Employee unavailable');
-  };
-
-  const printPDF = () => {
-    // Uses browser native print → "Save as PDF". Print CSS in index.css confines
-    // output to the .solvit-print-area block.
-    window.print();
   };
 
   // 9-box grid layout (rows = Values High→Low, cols = Performance Low→High)
@@ -272,8 +267,10 @@ export default function Performance() {
                   <td style={{ padding: '10px 14px' }}>{r.rating ? <StatusBadge status={r.rating} small /> : '—'}</td>
                   <td style={{ padding: '10px 14px' }}><StatusBadge status={r.status} small /></td>
                   <td style={{ padding: '10px 14px' }}>
+                    {r.can_manage&&<ReviewPdfButton review={r}/>}
                     {isHR&&r.can_delete&&<input type="checkbox" aria-label={`Select review for ${r.employee_name||r.employee_id}`} checked={selected.includes(r.id)} onChange={e=>setSelected(ids=>e.target.checked?[...ids,r.id].slice(0,100):ids.filter(id=>id!==r.id))} style={{marginRight:10}}/>}
                     <button data-testid={`view-review-${r.id}`} onClick={() => openView(r)} style={{ padding: '4px 10px', fontSize: '10px', border: '1px solid rgba(25,25,25,0.2)', backgroundColor: 'transparent', cursor: 'pointer', fontFamily: 'Barlow', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em' }}>View</button>
+                    {r.can_manage&&<ReviewPdfButton review={r}/>}
                     {isHR&&r.can_delete&&<button type="button" aria-label={`Delete draft review for ${r.employee_name||r.employee_id}`} onClick={()=>setDeleting([r])} style={{marginLeft:8,padding:'8px 12px',border:'1px solid #fecaca',borderRadius:8,background:'#fff1f2',color:'#b91c1c',cursor:'pointer'}}>Delete draft</button>}
                   </td>
                 </tr>
@@ -313,7 +310,7 @@ export default function Performance() {
             <div className="solvit-no-print" style={{ padding: '18px 24px', borderBottom: '1px solid rgba(25,25,25,0.08)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <h3 style={{ margin: 0, fontFamily: 'Barlow', fontWeight: 900, letterSpacing: '-0.02em' }}>Performance Review</h3>
               <div style={{ display: 'flex', gap: '8px' }}>
-                <button data-testid="review-pdf-btn" onClick={printPDF} style={{ padding: '8px 16px', backgroundColor: '#FF353F', color: '#fff', border: 'none', cursor: 'pointer', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.1em', fontFamily: 'Barlow' }}>Download PDF</button>
+                <ReviewPdfButton review={viewReview} />
                 <button onClick={() => setViewReview(null)} style={{ background: 'none', border: '1px solid rgba(25,25,25,0.2)', padding: '6px 12px', cursor: 'pointer', fontSize: '11px', fontFamily: 'Barlow', fontWeight: 700, textTransform: 'uppercase' }}>Close</button>
               </div>
             </div>

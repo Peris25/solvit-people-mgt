@@ -451,6 +451,21 @@ async def get_md_kpis(request: Request):
     return {"kpis": MD_KPIS, "count": len(MD_KPIS), "administered_by": "Board of Directors"}
 
 
+@router.get('/{review_id}/pdf')
+async def download_review_pdf(review_id: str, request: Request):
+    from fastapi.responses import Response
+    from starlette.concurrency import run_in_threadpool
+    from utils.performance_pdf import render
+    import re
+    user=await get_current_user(request);db=get_db()
+    row,employee=await workflow.record(db,user,review_id)
+    visible=workflow.projection(row,user,employee)
+    content=await run_in_threadpool(render,visible)
+    await workflow.audit(db,user,'performance.pdf.downloaded',row)
+    name=re.sub(r'[^a-zA-Z0-9_-]+','-',str(visible.get('employee_name') or 'employee')).strip('-')[:80] or 'employee'
+    return Response(content,media_type='application/pdf',headers={'Content-Disposition':f'attachment; filename="performance-review-{name}.pdf"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
+
+
 @router.get("/{review_id}")
 async def get_review(review_id: str, request: Request):
     user = await get_current_user(request)

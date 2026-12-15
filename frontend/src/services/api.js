@@ -534,3 +534,5 @@ export const getPeerRoundPreview = id => api.get(`/performance/v3/cycles/${encod
 
 export const previewPeerResult = (id, data) => api.post(`/performance/v3/reviews/${encodeURIComponent(id)}/peer-result-preview`, data);
 export const getPerformanceResultHistory = id => api.get(`/performance/v3/reviews/${encodeURIComponent(id)}/result-history`);
+
+export const downloadReviewPdf = id => api.get(`/performance/${encodeURIComponent(id)}/pdf`, {responseType: 'blob'});
