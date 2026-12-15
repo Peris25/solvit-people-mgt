@@ -265,3 +265,18 @@ test('pending replacement results are clearly labelled in the printable review',
  await render(<Performance/>);await click('View');
  expect(container.querySelector('.solvit-print-area [aria-label="Replacement 360 result status"]').textContent).toContain('historical results');
 });
+
+
+test('printing a review keeps its host visible and expands saved sections temporarily',async()=>{
+ const row=review({employee_id:'staff',employee_name:'Synthetic Employee'});
+ api.getReviews.mockResolvedValue({data:[row]});api.getReview.mockResolvedValue({data:row});
+ await render(<Performance/>);await click('View');
+ const area=container.querySelector('.solvit-print-area');
+ expect(area.closest('.solvit-no-print')).toBeNull();
+ const detail=document.createElement('details');detail.innerHTML='<summary>Saved assessment</summary><p>Saved manager comment</p>';area.appendChild(detail);
+ await act(async()=>window.dispatchEvent(new Event('beforeprint')));
+ expect(detail.open).toBe(true);
+ await act(async()=>window.dispatchEvent(new Event('afterprint')));
+ expect(detail.open).toBe(false);
+ expect(api.performanceV3Action).not.toHaveBeenCalled();
+});

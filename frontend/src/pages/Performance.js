@@ -73,6 +73,14 @@ export default function Performance() {
     catch { setError('Unable to load the HR matrix.'); }
   };
 
+  useEffect(() => {
+    let collapsed=[];
+    const prepare=()=>{collapsed=[...document.querySelectorAll('.solvit-print-area details:not([open])')];collapsed.forEach(section=>{section.open=true;});};
+    const restore=()=>{collapsed.forEach(section=>{section.open=false;});collapsed=[];};
+    window.addEventListener('beforeprint',prepare);window.addEventListener('afterprint',restore);
+    return ()=>{restore();window.removeEventListener('beforeprint',prepare);window.removeEventListener('afterprint',restore);};
+  }, []);
+
   const NINE_BOX_LABELS = { Stars: '#22C55E', Core_Contributor: '#3B82F6', Culture_Risk: '#F59E0B', Realignment_Needed: '#F97316', Exit_Track: '#EF4444' };
 
   const openView = async (r) => {
@@ -305,7 +313,7 @@ export default function Performance() {
 
       {viewReview && (ownEditableReview||viewReview.manager_led_probation) && <EmployeeSelfReviewDialog review={viewReview} onUpdated={load} onClose={() => setViewReview(null)} />}
       {viewReview && !ownEditableReview && !viewReview.manager_led_probation && (
-        <div className="solvit-no-print" style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '24px' }}>
+        <div className="solvit-print-host" style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '24px' }}>
           <div className="performance-review-dialog" role="dialog" aria-modal="true" aria-label="Performance Review" style={{ backgroundColor: '#fff', width: '100%', maxWidth: 'none', minWidth: 0, maxHeight: '96vh', overflowY: 'auto', border: '1px solid rgba(25,25,25,0.15)' }}>
             <div className="solvit-no-print" style={{ padding: '18px 24px', borderBottom: '1px solid rgba(25,25,25,0.08)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <h3 style={{ margin: 0, fontFamily: 'Barlow', fontWeight: 900, letterSpacing: '-0.02em' }}>Performance Review</h3>
