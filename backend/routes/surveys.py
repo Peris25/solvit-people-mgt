@@ -300,6 +300,12 @@ async def get_survey_questions(survey_type: str, request: Request):
     return {"questions": FTE_ALIGNMENT_QUESTIONS, "survey_type": survey_type}
 
 
+@router.get('/windows/{window_id}/completion')
+async def survey_completion(window_id: str, request: Request):
+    from utils.survey_completion import pending
+    return await pending(get_db(),await get_current_user(request),window_id)
+
+
 @router.post("/respond")
 async def submit_response(resp: SurveyResponse, request: Request):
     user = await get_current_user(request)
