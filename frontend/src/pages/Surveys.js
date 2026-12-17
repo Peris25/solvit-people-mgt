@@ -1,3 +1,4 @@
+import SurveyResponseForm from '../components/SurveyResponseForm';
 import React, { useState, useEffect } from 'react';
 import * as api from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -11,6 +12,7 @@ export default function Surveys() {
   const [saving, setSaving] = useState(false);
   const [activeWindow, setActiveWindow] = useState(null);
   const [results, setResults] = useState(null);
+  const [answering,setAnswering]=useState(null);const [submissionMessage,setSubmissionMessage]=useState('');
   const [completion,setCompletion]=useState(null);const [completionError,setCompletionError]=useState('');const [completionBusy,setCompletionBusy]=useState(false);
   const isHR=['hr_admin','hr_manager','general_manager'].includes(user?.role);
   const viewCompletion=async w=>{setActiveWindow(w);setResults(null);setCompletion(null);setCompletionError('');setCompletionBusy(true);try{const response=await api.getSurveyCompletion(w.id);if(!Array.isArray(response.data?.pending))throw new Error('Unavailable');setCompletion(response.data);}catch{setCompletionError('Unable to load completion. Please retry.');}finally{setCompletionBusy(false);}};
@@ -86,6 +88,8 @@ export default function Surveys() {
               <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                 <span style={{ backgroundColor: w.status === 'Open' ? '#DCFCE7' : '#F3F4F6', color: w.status === 'Open' ? '#166534' : '#374151', fontSize: '10px', fontWeight: 700, padding: '2px 8px', textTransform: 'uppercase' }}>{w.status}</span>
                 <span style={{ fontSize: '11px', color: '#525252' }}>{w.response_count} responses</span>
+                {w.can_submit&&<button type="button" onClick={()=>{setAnswering(w);setSubmissionMessage('');}} style={{background:'#df1834',color:'#fff',border:0,padding:'10px 16px',borderRadius:8}}>{w.is_late?'Complete survey (late)':'Complete survey'}</button>}
+                {w.submitted&&<span>Submitted</span>}
                 {isHR&&['alignment_fte','engagement_fte'].includes(w.survey_type)&&<button type="button" disabled={completionBusy} onClick={()=>viewCompletion(w)} style={{padding:'8px 12px',border:'1px solid #df1834',background:'#fff',color:'#b5122d',borderRadius:6,cursor:'pointer'}}>Who has not submitted?</button>}
                 <button disabled={completionBusy} onClick={() => viewResults(w)} style={{ marginLeft: 'auto', padding: '4px 10px', fontSize: '10px', border: '1px solid rgba(25,25,25,0.2)', backgroundColor: 'transparent', cursor: 'pointer', fontFamily: 'Arial', fontWeight: 700 }}>View Results</button>
               </div>
@@ -94,6 +98,8 @@ export default function Surveys() {
           {windows.length === 0 && !loading && <div style={{ backgroundColor: '#fff', border: '1px solid rgba(25,25,25,0.08)', padding: '32px', textAlign: 'center', color: '#9CA3AF' }}>No surveys created yet</div>}
         </div>
 
+        {submissionMessage&&<p role="status">{submissionMessage}</p>}
+        {answering&&<SurveyResponseForm key={answering.id} survey={answering} onClose={()=>setAnswering(null)} onSubmitted={async()=>{setAnswering(null);setSubmissionMessage('Your survey has been submitted.');await load();}}/>}
         {completionError&&<p role="alert">{completionError}</p>}
         {completionBusy&&<p role="status">Loading survey completion...</p>}
         {completion&&activeWindow&&<section aria-label="Survey completion" style={{background:'#fff',padding:20,border:'1px solid #e2e8f0',borderRadius:10}}><h3>{completion.title}: completion</h3><p>{completion.completed_count} of {completion.eligible_count} eligible employees submitted. {completion.pending_count} {completion.unmatched_response_count?'unconfirmed':'pending'}.</p><p role={completion.unmatched_response_count?'alert':undefined}>{completion.message}</p><p>Completion only. Individual survey answers and scores are not shown.</p>{completion.pending.length?<table style={{width:'100%',borderCollapse:'collapse'}}><thead><tr><th style={{textAlign:'left'}}>Employee</th><th style={{textAlign:'left'}}>Role</th></tr></thead><tbody>{completion.pending.map((person,index)=><tr key={index}><td style={{padding:'10px 0'}}>{person.employee_name}</td><td>{person.role_title}</td></tr>)}</tbody></table>:<p>{completion.eligible_count===0?'No eligible employees were found for this survey.':completion.unmatched_response_count?'Completion needs HR verification.':'Everyone in the eligible roster has submitted.'}</p>}<button type="button" disabled={completionBusy} onClick={()=>viewCompletion(activeWindow)}>Refresh completion list</button></section>}

@@ -1,0 +1,31 @@
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import SurveyResponseForm from './SurveyResponseForm';
+import * as api from '../services/api';
+jest.mock('../services/api');
+global.IS_REACT_ACT_ENVIRONMENT=true;
+let root,container;
+const survey={id:'survey',survey_type:'alignment_fte',title:'Year End Alignment',is_late:true};
+beforeEach(()=>{container=document.createElement('div');document.body.appendChild(container);root=createRoot(container);api.getSurveyQuestions.mockResolvedValue({data:{questions:Array.from({length:12},(_,i)=>({id:`q${i+1}`,text:`Approved question ${i+1}`}))}});});
+afterEach(async()=>{await act(async()=>root.unmount());container.remove();jest.resetAllMocks();});
+const change=async(input,value)=>{await act(async()=>{Object.getOwnPropertyDescriptor(input.tagName==='SELECT'?HTMLSelectElement.prototype:HTMLTextAreaElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('change',{bubbles:true}));input.dispatchEvent(new Event('input',{bubbles:true}));});};
+test('late survey requires a reason and submits all answers with that reason',async()=>{
+ const submitted=jest.fn();api.submitSurveyResponse.mockResolvedValue({data:{status:'Submitted'},status:200});
+ await act(async()=>root.render(<SurveyResponseForm survey={survey} onSubmitted={submitted} onClose={jest.fn()}/>));
+ expect(container.querySelector('textarea').required).toBe(true);
+ expect(container.querySelectorAll('select')).toHaveLength(12);
+ for(const select of container.querySelectorAll('select'))await change(select,'4');
+ await change(container.querySelector('textarea'),'Unable to access the portal earlier');
+ await act(async()=>container.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+ expect(api.submitSurveyResponse).toHaveBeenCalledWith({survey_window_id:'survey',respondent_type:'FTE',responses:Object.fromEntries(Array.from({length:12},(_,i)=>[`q${i+1}`,4])),late_reason:'Unable to access the portal earlier'});
+ expect(submitted).toHaveBeenCalledTimes(1);
+});
+test('a deadline crossed while filling the form reveals the reason without clearing answers',async()=>{
+ api.submitSurveyResponse.mockRejectedValue({response:{data:{detail:'Enter a reason for submitting this survey late.'}}});
+ await act(async()=>root.render(<SurveyResponseForm survey={{...survey,is_late:false}} onSubmitted={jest.fn()} onClose={jest.fn()}/>));
+ await change(container.querySelector('select'),'5');
+ await act(async()=>container.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+ expect(container.querySelector('textarea').required).toBe(true);
+ expect(container.querySelector('select').value).toBe('5');
+ expect(container.querySelector('[role="alert"]').textContent).toContain('late');
+});

@@ -122,6 +122,7 @@ class SurveyResponse(BaseModel):
     survey_window_id: str
     respondent_type: str  # FTE or Solver
     responses: Dict[str, int]  # question_id: score (1-5)
+    late_reason: Optional[str] = None
 
 
 def fmt(doc):
@@ -140,6 +141,36 @@ def calc_pillar_score(responses: dict, questions: list, pillar: int) -> float:
     return round((sum(scores) / (len(scores) * 5)) * 100, 1)
 
 
+def survey_today():
+    return datetime.now(timezone(timedelta(hours=3))).date()
+
+
+async def submission_state(db,user,window):
+    state={'can_submit':False,'submitted':False,'is_late':False,'late_reason_required':False}
+    try:kind,subject=await eligible(db,user,window)
+    except HTTPException:return state
+    if window.get('performance_workflow_version')==3:
+        from utils import performance_v3 as process,performance_v3_alignment as alignment
+        try:cycle=await process.cycle(db,user,window['cycle_id'])
+        except HTTPException:return state
+        person=await find_employee(db,user.get('employee_id'),tenant_of(user))
+        participation=await db.performance_reviews.find_one(process.scoped(user,{'cycle_id':cycle['id'],'employee_id':{'$in':process.reference_ids(person)},'workflow_version':3,'status':{'$nin':['Archived','Cancelled']}}))
+        if not participation:return state
+        state.update(alignment.collection_state(cycle))
+        marker=process.key('alignment-answer',tenant_of(user),cycle['id'],subject)
+        state['submitted']=bool(await db.survey_responses.find_one({'_id':marker},{'_id':1}))
+    else:
+        try:
+            original=datetime.fromisoformat(window['close_date']).date();opened=datetime.fromisoformat(window['open_date']).date()
+        except (KeyError,TypeError,ValueError):return state
+        state.update(can_submit=window.get('status')=='Open' and survey_today()>=opened,is_late=survey_today()>original)
+        aliases=[str(window.get('id') or window['_id']),str(window['_id'])]
+        state['submitted']=bool(await db.survey_responses.find_one({'$and':[tenant_query(tenant_of(user)),{'survey_window_id':{'$in':aliases}},{'$or':[{'respondent_id':user['id']},{'subject_id':subject}]}]},{'_id':1}))
+    state['can_submit']=state['can_submit'] and not state['submitted']
+    state['late_reason_required']=state['can_submit'] and state['is_late']
+    return state
+
+
 @router.get("/windows")
 async def list_survey_windows(request: Request):
     user = await get_current_user(request)
@@ -151,7 +182,7 @@ async def list_survey_windows(request: Request):
         if user["role"] not in HR:
             try: await eligible(db, user, row)
             except HTTPException: continue
-        visible.append(fmt(row))
+        visible.append({**fmt(dict(row)), **await submission_state(db,user,row)})
     return visible
 
 
@@ -314,17 +345,22 @@ async def submit_response(resp: SurveyResponse, request: Request):
     if window.get('performance_workflow_version') == 3:
         from utils.performance_v3_alignment import submit
         async with integrity_write(db):
-            return await submit(db, user, window['cycle_id'], resp.responses)
+            return await submit(db, user, window['cycle_id'], resp.responses, resp.late_reason)
     kind, subject = await eligible(db, user, window)
     if resp.respondent_type != kind:
         raise HTTPException(403, "Respondent identity is server-owned")
     try:
-        today = datetime.now(timezone(timedelta(hours=3))).date()
+        today = survey_today()
         opened = datetime.fromisoformat(window["open_date"]).date()
         closed = datetime.fromisoformat(window["close_date"]).date()
-        if window.get("status") != "Open" or not opened <= today <= closed: raise ValueError()
+        if window.get("status") != "Open" or today < opened: raise ValueError()
     except (KeyError, TypeError, ValueError):
         raise HTTPException(409, "Survey is not open for responses")
+    reason=None
+    if today>closed:
+        if not isinstance(resp.late_reason,str) or not resp.late_reason.strip() or len(resp.late_reason)>4000:
+            raise HTTPException(422,'Enter a reason for submitting this survey late (up to 4,000 characters).')
+        reason=resp.late_reason.strip()
     questions = SOLVER_ALIGNMENT_QUESTIONS if kind == "Solver" else FTE_ALIGNMENT_QUESTIONS
     if set(resp.responses) != {q["id"] for q in questions} or any(type(v) is not int or not 1 <= v <= 5 for v in resp.responses.values()):
         raise HTTPException(422, "Provide one score from 1 to 5 for every question")
@@ -344,6 +380,9 @@ async def submit_response(resp: SurveyResponse, request: Request):
             {"$or": [{"respondent_id": user["id"]}, {"subject_id": subject}]}]}
         if await db.survey_responses.find_one(duplicate):
             raise HTTPException(409, "Survey response already recorded")
+        if reason:
+            await db.audit_logs.insert_one({'tenant_id':tenant_of(user),'actor_id':user['id'],'event':'survey.response.late','entity_id':canonical,
+                'timestamp':datetime.now(timezone.utc).isoformat(),'metadata':{'reason':reason,'original_due_on':window['close_date']}})
         await audit(db, user, "survey.response.submitted", doc["id"])
         try: await db.survey_responses.insert_one(doc)
         except DuplicateKeyError: raise HTTPException(409, "Survey response already recorded")

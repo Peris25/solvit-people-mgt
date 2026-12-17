@@ -515,3 +515,28 @@ def test_pipeline_keeps_closed_legacy_and_unclassified_records(sut):
     executive = as_role('executive').get('/api/recruitment/pipeline').json()
     assert sum(b['count'] for b in executive.values()) == 4
     assert all(not b['candidates'] for b in executive.values())
+
+
+@pytest.mark.parametrize('reason,allowed',[('',False),('   ',False),('Work commitments delayed completion',True)])
+def test_survey_late_submission_requires_a_private_reason_and_keeps_dates(sut,reason,allowed):
+    db,_,as_role,_=sut;row=window(db)
+    row['open_date']='2020-01-01';row['close_date']='2020-01-02'
+    original=deepcopy(row)
+    response=as_role('employee').post('/api/surveys/respond',json=answers(late_reason=reason))
+    assert response.status_code==(200 if allowed else 422)
+    assert row['open_date']==original['open_date'] and row['close_date']==original['close_date']
+    if allowed:
+        assert reason not in str(db.survey_responses.docs)
+        assert any(entry.get('event')=='survey.response.late' and entry['metadata']['reason']==reason for entry in db.audit_logs.docs)
+        assert as_role('employee').post('/api/surveys/respond',json=answers(late_reason=reason)).status_code==409
+    else:assert not db.survey_responses.docs
+
+
+def test_survey_list_exposes_late_completion_state_without_answers(sut):
+    db,_,as_role,_=sut;row=window(db);row['open_date']='2020-01-01';row['close_date']='2020-01-02'
+    client=as_role('employee')
+    result=client.get('/api/surveys/windows').json()[0]
+    assert result['can_submit'] and result['is_late'] and result['late_reason_required']
+    assert client.post('/api/surveys/respond',json=answers(late_reason='Approved late participation')).status_code==200
+    completed=client.get('/api/surveys/windows').json()[0]
+    assert completed['submitted'] and not completed['can_submit'] and 'responses_json' not in completed
