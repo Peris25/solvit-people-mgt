@@ -127,3 +127,33 @@ def test_slow_smtp_does_not_block_other_api_tasks(monkeypatch):
             await task
     with patch.object(email_service, '_smtp_transaction', side_effect=slow_smtp):
         asyncio.run(check())
+
+
+def test_progress_uses_one_bulk_employee_lookup_instead_of_one_per_person():
+ from .test_peer_rounds import fixture as rounds_fixture
+ from utils import performance_v3_admin as admin
+ db,users=rounds_fixture()
+ people=[{'id':p['id'],'name':p['full_name']} for p in db.employees.docs]
+ cycles=db.performance_cycles.docs
+ with patch.object(db.employees,'find',wraps=db.employees.find) as query:
+  rows=asyncio.run(admin.peer_progress(db,users['hr'],cycles,people))
+ assert len(rows)==len(people)
+ assert query.call_count==1
+
+def test_peer_cards_share_cycle_reads_only_within_one_request():
+ from utils.notification_centre import related_link
+ from utils import performance_v3 as process,peer_rounds
+ from .test_peer_rounds import fixture as rounds_fixture,preview,activate
+ from datetime import date
+ db,users=rounds_fixture()
+ with patch.object(process,'today',return_value=date(2026,12,10)):
+  activate(db,users,preview(db,users))
+ tasks=[t for t in db.performance_peer_tasks.docs if t.get('round_id') and t['reviewer_employee_id']=='p1'][:3]
+ async def check():
+  cache={}
+  with patch.object(process,'cycle',wraps=process.cycle) as cycle,patch.object(peer_rounds,'active',wraps=peer_rounds.active) as active:
+   await asyncio.gather(*(related_link(db,users['p1'],{'data':{'performance_peer_task_id':t['id']}},'Performance',cache) for t in tasks))
+   assert cycle.await_count==1 and active.await_count==1
+   await related_link(db,users['p1'],{'data':{'performance_peer_task_id':tasks[0]['id']}},'Performance',{})
+   assert cycle.await_count==2 and active.await_count==2
+ asyncio.run(check())

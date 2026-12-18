@@ -1,3 +1,4 @@
+import asyncio
 """HR preparation, peer collection controls and cycle reporting."""
 from datetime import date, timedelta
 from utils import performance_v3 as process, performance_workflows as flow, performance_v3_scoring as scoring, peer_rounds
@@ -21,18 +22,28 @@ async def dashboard(db, user):
     return result
 
 
-async def peer_progress(db, user, cycles, employees):
+async def peer_progress(db, user, cycles, employees, people=None):
     """Counts only: never return reviewer/subject pairings or response content."""
     flow.require_hr(user)
     cycle_ids = [c['id'] for c in cycles if c.get('status') not in {'Archived', 'Cancelled'}]
     if not cycle_ids: return []
-    tasks = await db.performance_peer_tasks.find(process.scoped(user, {'cycle_id': {'$in': cycle_ids}}), {'id':1,'round_id':1,'cycle_id': 1, 'reviewer_employee_id': 1, 'status': 1}).to_list(None)
-    responses = await db.performance_peer_responses.find(process.scoped(user, {'cycle_id': {'$in': cycle_ids}}), {'round_id':1,'cycle_id': 1, 'review_id': 1}).to_list(None)
-    reviews = await db.performance_reviews.find(process.scoped(user, {'cycle_id': {'$in': cycle_ids}, 'workflow_version': 3, 'status': {'$nin': ['Archived', 'Cancelled']}}), {'id': 1, 'cycle_id': 1, 'employee_id': 1}).to_list(None)
+    tasks,responses,reviews=await asyncio.gather(
+        db.performance_peer_tasks.find(process.scoped(user, {'cycle_id': {'$in': cycle_ids}}), {'id':1,'round_id':1,'cycle_id': 1, 'reviewer_employee_id': 1, 'status': 1}).to_list(None),
+        db.performance_peer_responses.find(process.scoped(user, {'cycle_id': {'$in': cycle_ids}}), {'round_id':1,'cycle_id': 1, 'review_id': 1}).to_list(None),
+        db.performance_reviews.find(process.scoped(user, {'cycle_id': {'$in': cycle_ids}, 'workflow_version': 3, 'status': {'$nin': ['Archived', 'Cancelled']}}), {'id': 1, 'cycle_id': 1, 'employee_id': 1}).to_list(None)
+    )
     rounds={c['id']:await peer_rounds.active(db,user,c) for c in cycles if c.get('status') not in {'Archived','Cancelled'}}
+    # Preserve ambiguous-identity rejection while replacing one lookup per employee.
+    people=people if people is not None else await db.employees.find(process.tenant_query(process.tenant_of(user))).to_list(None)
+    aliases_to_records={}
+    for person in people:
+        for alias in {str(person.get('id')),str(person.get('_id'))}:
+            aliases_to_records.setdefault(alias,[]).append(person)
     rows = []
     for employee in employees:
-        record = await process.find_employee(db, employee['id'], process.tenant_of(user))
+        matches=aliases_to_records.get(str(employee['id']),[])
+        if len(matches)>1:flow.fail('Employee reference is ambiguous. Request an integrity review.',409)
+        record=matches[0] if matches else None
         if not record: continue
         aliases = process.reference_ids(record)
         for cycle in cycles:
@@ -145,4 +156,4 @@ async def completion_overview(db,user):
     cycles=await db.performance_cycles.find(process.scoped(user,{'workflow_version':3,'status':{'$nin':['Archived','Cancelled']}}),{'id':1,'cycle_type':1,'cycle_year':1,'status':1,'peer_round_id':1,'starts_on':1}).sort('starts_on',-1).to_list(50)
     people=await db.employees.find(process.tenant_query(process.tenant_of(user))).to_list(None)
     employees=[{'id':process.employee_key(e),'name':e.get('full_name')} for e in people if process.enabled(e) and process.fte(e) and not process.ed(e)]
-    return {'cycles':[{'id':c['id'],'title':str(c.get('cycle_type','')).replace('_',' ')+' '+str(c.get('cycle_year',''))} for c in cycles], 'rows':await peer_progress(db,user,cycles,employees)}
+    return {'cycles':[{'id':c['id'],'title':str(c.get('cycle_type','')).replace('_',' ')+' '+str(c.get('cycle_year',''))} for c in cycles], 'rows':await peer_progress(db,user,cycles,employees,people)}

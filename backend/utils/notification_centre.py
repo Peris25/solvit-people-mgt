@@ -153,7 +153,11 @@ async def authorize_recipient(db, user, row):
             await authorize_solver(db, user, ref)
 
 
-async def related_link(db, user, row, category):
+async def related_link(db, user, row, category, read_cache=None):
+    async def shared(key,operation):
+        if read_cache is None:return await operation()
+        if key not in read_cache:read_cache[key]=asyncio.create_task(operation())
+        return await read_cache[key]
     data = row.get("data") or {}
     if not isinstance(data, dict):
         return None, None
@@ -185,12 +189,12 @@ async def related_link(db, user, row, category):
         if category == 'Performance' and data.get('performance_peer_completion'):
             from utils import performance_workflows as flow, performance_v3 as process
             flow.require_hr(user)
-            window=await process.cycle(db,user,data['cycle_id'])
+            window=await shared(('cycle',data['cycle_id']),lambda:process.cycle(db,user,data['cycle_id']))
             if window.get('status') in {'Archived','Cancelled'} or (window.get('peer_round_id') or None)!=data.get('round_id'):return None,None
             from utils import peer_rounds
             person=await process.find_employee(db,data.get('reviewer_employee_id'),process.tenant_of(user))
             if not person:return None,None
-            round=await peer_rounds.active(db,user,window)
+            round=await shared(('round',window['id']),lambda:peer_rounds.active(db,user,window))
             tasks=await db.performance_peer_tasks.find(process.scoped(user,{'cycle_id':window['id'],'reviewer_employee_id':{'$in':process.reference_ids(person)}})).to_list(None)
             tasks=[t for t in tasks if (peer_rounds.effective(t,round) if round else not t.get('round_id')) and t.get('status') in {'Assigned','Submitting','Submitted'}]
             if not tasks or any(t['status']!='Submitted' for t in tasks) or (not round and len(tasks)<5):return None,None
@@ -199,8 +203,8 @@ async def related_link(db, user, row, category):
             from utils.performance_v3_peers import owned_task
             task, employee = await owned_task(db, user, data['performance_peer_task_id'])
             from utils import performance_v3 as process, peer_rounds
-            window=await process.cycle(db,user,task['cycle_id'])
-            round=await peer_rounds.active(db,user,window)
+            window=await shared(('cycle',task['cycle_id']),lambda:process.cycle(db,user,task['cycle_id']))
+            round=await shared(('round',window['id']),lambda:peer_rounds.active(db,user,window))
             if round and not peer_rounds.effective(task,round):return None,None
             if task.get('status')=='Submitted':return None,None
             return '/performance?peer=' + quote(task['id'], safe=''), None
@@ -309,6 +313,7 @@ async def list_inbox(db, user, *, category=None, kind=None, read_status="all", o
     ]}]}).to_list(None)
     receipts = await db.notification_receipts.find({"$and": [tenant_query(tenant_of(user)), {"user_id": user["id"]}]}).to_list(None)
     reads = {row.get("notification_id") for row in receipts if row.get("read_at")}
+    read_cache={}  # Request-local only: no cached authorization across accounts.
     async def project_notification(row):
         if row.get('cycle_archived'): return None
         data = row.get("data") or {}
@@ -332,7 +337,7 @@ async def list_inbox(db, user, *, category=None, kind=None, read_status="all", o
                 return None
             raise
         category_value = category_of(row)
-        link, action = await related_link(db, user, row, category_value)
+        link, action = await related_link(db, user, row, category_value, read_cache)
         target_fields=('policy_id','submission_id','leave_request_id','training_request_id','benefit_request_id','performance_review_id','performance_peer_task_id','performance_alignment_cycle_id')
         if not link and isinstance(data,dict) and any(data.get(field) for field in target_fields):
             return None
