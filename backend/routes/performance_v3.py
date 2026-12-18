@@ -13,6 +13,11 @@ async def setup(request: Request):
     return await admin.dashboard(get_db(), await get_current_user(request))
 
 
+@router.get('/completion-overview')
+async def completion_overview(request: Request):
+    return await admin.completion_overview(get_db(),await get_current_user(request))
+
+
 @router.get('/learning')
 async def learning(request: Request):
     user = await get_current_user(request); db = get_db()

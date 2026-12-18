@@ -137,3 +137,12 @@ async def resolve_dispute(db, user, reference, body):
     saved = await process.save(db, user, row, {'dispute': dispute}, 'dispute.resolved')
     await process.notice(db, saved, 'dispute-resolved', 'employee', row['employee_id'], 'HR responded to your performance review dispute')
     return process.projection(saved, user, employee)
+
+
+async def completion_overview(db,user):
+    """HR counts only; no review answers or reviewer/subject pairings."""
+    flow.require_hr(user)
+    cycles=await db.performance_cycles.find(process.scoped(user,{'workflow_version':3,'status':{'$nin':['Archived','Cancelled']}}),{'id':1,'cycle_type':1,'cycle_year':1,'status':1,'peer_round_id':1,'starts_on':1}).sort('starts_on',-1).to_list(50)
+    people=await db.employees.find(process.tenant_query(process.tenant_of(user))).to_list(None)
+    employees=[{'id':process.employee_key(e),'name':e.get('full_name')} for e in people if process.enabled(e) and process.fte(e) and not process.ed(e)]
+    return {'cycles':[{'id':c['id'],'title':str(c.get('cycle_type','')).replace('_',' ')+' '+str(c.get('cycle_year',''))} for c in cycles], 'rows':await peer_progress(db,user,cycles,employees)}

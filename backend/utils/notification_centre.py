@@ -298,6 +298,8 @@ async def list_inbox(db, user, *, category=None, kind=None, read_status="all", o
     async def project_notification(row):
         if row.get('cycle_archived'): return None
         data = row.get("data") or {}
+        # Superseded by the live HR completion tracker; retain raw history.
+        if isinstance(data,dict) and str(data.get("performance_event") or "").startswith("peer-shortfall:"): return None
         if user.get("role") in {"hr_admin", "hr_manager", "general_manager"} and isinstance(data, dict) and data.get("lifecycle_employee_id"):
             # Routine checklist edits are audit activity, not HR inbox actions.
             # Retain the explicit offboarding-blocked escalation only.

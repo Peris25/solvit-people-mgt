@@ -540,3 +540,5 @@ export const downloadReviewPdf = id => api.get(`/performance/${encodeURIComponen
 export const getSurveyCompletion = id => api.get(`/surveys/windows/${encodeURIComponent(id)}/completion`);
 
 export const getPeerEmailStatus = id => api.get(`/performance/v3/cycles/${encodeURIComponent(id)}/peer-email-status`);
+
+export const getReviewCompletionOverview = () => api.get('/performance/v3/completion-overview');

@@ -65,3 +65,28 @@ def test_peer_reminders_are_portal_only_but_new_requests_still_deliver(monkeypat
  for event in ("peer-replacement:new-task","peer-correction:corrected-task"):
   notice["data"]["performance_event"]=event
   assert not notification_email.managed_elsewhere(notice)
+
+
+def test_shortfall_alerts_are_hidden_without_deleting_history():
+ from utils import notification_email
+ from utils.notification_centre import list_inbox
+ from .test_notification_centre import fixture as inbox_fixture,notice
+ db,users=inbox_fixture()
+ alert=notice(category="Performance",recipient_id="staff",data={"performance_v3":True,"performance_event":"peer-shortfall:2026-12-18"})
+ db.notifications.docs=[alert]
+ assert notification_email.managed_elsewhere(alert)
+ assert run(list_inbox(db,users["staff"]))["unread_count"]==0
+ assert db.notifications.docs==[alert]
+
+def test_completion_overview_contains_counts_not_answers():
+ from datetime import date
+ from utils import performance_v3_admin as admin,performance_v3 as process
+ from .test_peer_rounds import fixture as round_fixture,preview,activate
+ from fastapi import HTTPException
+ db,users=round_fixture()
+ with patch.object(process,"today",return_value=date(2026,12,10)):
+  activate(db,users,preview(db,users))
+ result=run(admin.completion_overview(db,users["hr"]))
+ assert result["cycles"] and result["rows"]
+ assert all("scores" not in row and "reviewer_employee_id" not in row for row in result["rows"])
+ with pytest.raises(HTTPException):run(admin.completion_overview(db,users["p1"]))

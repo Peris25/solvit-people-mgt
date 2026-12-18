@@ -57,6 +57,8 @@ def event_key(row):
 
 def managed_elsewhere(row):
     data = row.get('data') or {}
+    if str(data.get('performance_event') or '').startswith('peer-shortfall:'):
+        return True
     # Peer reminders stay in the portal; only a new assignment/correction emails staff.
     if data.get('performance_peer_task_id') and str(data.get('performance_event') or '').startswith('peer-reminder:'):
         return True

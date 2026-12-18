@@ -24,7 +24,7 @@ async def deliver(db, tenant):
                 if window and window.get('status') in {'Archived','Cancelled'}:
                     await db.notifications.update_one({'_id':item['_id']},{'$set':{'v3_email_pending':False}})
                     continue
-            if data.get('performance_peer_task_id') and str(data.get('performance_event') or '').startswith('peer-reminder:'):
+            if str(data.get('performance_event') or '').startswith('peer-shortfall:') or (data.get('performance_peer_task_id') and str(data.get('performance_event') or '').startswith('peer-reminder:')):
                 await db.notifications.update_one({'_id':item['_id']},{'$set':{'v3_email_pending':False,'v3_email_delivery_state':'portal_reminder_only'}})
                 continue
             if data.get('performance_peer_task_id') and data.get('cycle_id'):
@@ -73,19 +73,7 @@ async def daily(db):
             if distance in (3, 1) or distance < 0:
                 await process.notice(db, row, 'deadline:' + deadline + ':' + process.today().isoformat(), 'employee', recipient, label if distance >= 0 else 'Performance action overdue — contact HR')
                 if distance < 0: await process.hr_notice(db, row, 'overdue:' + process.today().isoformat(), 'A performance action is overdue')
-        if not row.get('released_at') and process.today() > date.fromisoformat(row['self_due_on']):
-            from utils import peer_rounds
-            try:window=await process.cycle(db,row,row['cycle_id'])
-            except HTTPException as error:
-                if error.status_code in (404,409):continue
-                raise
-            round=await peer_rounds.active(db,row,window)
-            query={'review_id':row['id'],**(peer_rounds.response_filter(row,round) if round else {})}
-            responses = await db.performance_peer_responses.find(process.scoped(row,query)).to_list(3)
-            if len(responses) < 3 and (not round or process.today().isoformat()>round.get('collection_ends_on',round['due_on'])):
-                employee = await process.find_employee(db, row['employee_id'], process.tenant_of(row))
-                name = (employee or {}).get('full_name') or 'Employee'
-                await process.hr_notice(db, row, 'peer-shortfall:' + process.today().isoformat(), f'Week 1 peer review shortfall: {name} has {len(responses)} of 3 required responses')
+        # HR follows peer completion in the live tracker, without daily shortfall alerts.
         if row.get('meeting_completed_at') and not row.get('released_at') and process.instant() > datetime.fromisoformat(row['meeting_completed_at']) + timedelta(hours=48):
             await process.hr_notice(db, row, 'release-overdue:' + process.today().isoformat(), 'Completed performance review is overdue for HR release')
         meeting = row.get('review_meeting') or {}

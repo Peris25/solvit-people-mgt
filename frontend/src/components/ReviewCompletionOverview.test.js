@@ -1,0 +1,22 @@
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import ReviewCompletionOverview from './ReviewCompletionOverview';
+import * as api from '../services/api';
+jest.mock('../services/api');
+global.IS_REACT_ACT_ENVIRONMENT=true;
+let container,root;
+beforeEach(()=>{container=document.createElement('div');document.body.appendChild(container);root=createRoot(container);});
+afterEach(async()=>{await act(async()=>root.unmount());container.remove();jest.clearAllMocks();});
+test('HR filters completed reviewers and does not count unassigned staff as complete',async()=>{
+ api.getReviewCompletionOverview.mockResolvedValue({data:{cycles:[{id:'c',title:'Year End 2026'}],rows:[{employee_id:'a',employee_name:'Completed Person',cycle_id:'c',required_submissions:5,submitted:5},{employee_id:'b',employee_name:'Pending Person',cycle_id:'c',required_submissions:5,submitted:2},{employee_id:'d',employee_name:'Unassigned Person',cycle_id:'c',required_submissions:0,submitted:0}]}});
+ await act(async()=>root.render(<ReviewCompletionOverview/>));
+ const button=text=>[...container.querySelectorAll('button')].find(b=>b.textContent===text);
+ await act(async()=>button('1Completed').click());
+ expect(container.textContent).toContain('Completed Person');
+ expect(container.textContent).not.toContain('Pending Person');
+ expect(container.textContent).not.toContain('Unassigned Person');
+ await act(async()=>button('2Pending').click());
+ expect(container.textContent).toContain('Pending Person');
+ expect(container.textContent).toContain('Not assigned');
+ expect(container.textContent).not.toContain('Completed Person');
+});

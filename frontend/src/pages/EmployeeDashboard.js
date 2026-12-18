@@ -1,3 +1,4 @@
+import ReviewCompletionOverview from '../components/ReviewCompletionOverview';
 /**
  * EmployeeDashboard — FTE personal action surface.
  * Shows only what is relevant to the individual: tasks, performance, leave, recognition.
@@ -137,6 +138,7 @@ export default function EmployeeDashboard() {
             ...(homeData.reviews == null ? [] : [{ key: 'review', label: 'Performance review to complete', count: reviewActions.length, detail: 'Your self-assessment is ready to open', onClick: () => navigate(reviewActions.length === 1 ? '/performance?review=' + encodeURIComponent(reviewActions[0].id) : '/performance') }]),
             { key: 'updates', label: 'Unread notifications', count: homeData.unread_notifications, detail: 'Check your latest updates and requests', Icon: Bell, onClick: () => navigate('/notifications') },
           ]} />
+          {['hr_admin','hr_manager','general_manager'].includes(user?.role)&&<ReviewCompletionOverview key={user.id}/>}
           <nav className="dashboard-quick-links" aria-label="Staff quick links" style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', marginBottom: '20px' }}>
             {links.map(link => <button key={link.path} onClick={() => navigate(link.path)} style={{ minHeight: '44px', padding: '10px 16px', background: '#191919', color: '#fff', border: 'none', cursor: 'pointer' }}>{link.label}</button>)}
           </nav>
@@ -150,9 +152,9 @@ export default function EmployeeDashboard() {
           <div data-testid="staff-notifications" style={{ background: '#fff', border: '1px solid rgba(25,25,25,0.08)', padding: '20px', marginBottom: '20px' }}>
             <h2 style={{ fontSize: '14px', marginTop: 0 }}>Recent notifications <span style={{ color: '#FF353F' }}>({homeData.unread_notifications || 0} unread)</span></h2>
             <button onClick={() => navigate('/notifications')} style={{ minHeight: '44px', padding: '10px 16px', marginBottom: '12px', border: '1px solid #D9D9D9', background: '#fff', cursor: 'pointer' }}>Open Notification Centre</button>
-            {(homeData.notifications || []).length === 0 ? <p>No notifications yet.</p> : homeData.notifications.map(item => <article key={item.id} style={{ padding: '10px 0', borderBottom: '1px solid #eee' }}>
+            {(homeData.notifications || []).length === 0 ? <p>No notifications yet.</p> : homeData.notifications.slice(0, 3).map(item => <article key={item.id} style={{ padding: '10px 0', borderBottom: '1px solid #eee' }}>
               <strong>{item.title || 'Notification'}</strong>{!item.is_read && <span> · Unread</span>}
-              <p style={{ margin: '6px 0', overflowWrap: 'anywhere' }}>{item.message || item.body || 'No additional message.'}</p>
+              {item.link&&<button onClick={async()=>{try{await api.markNotificationRead(item.id);navigate(item.link);}catch(_){navigate('/notifications');}}} style={{float:'right'}}>Open</button>}
               {item.created_at && <small>{new Date(item.created_at).toLocaleString('en-KE', { timeZone: 'Africa/Nairobi' })} EAT</small>}
             </article>)}
           </div>
