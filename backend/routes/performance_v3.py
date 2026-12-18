@@ -76,6 +76,12 @@ async def result_history(reference: str, request: Request):
     return await history(get_db(),await get_current_user(request),reference)
 
 
+@router.get('/cycles/{reference}/peer-email-status')
+async def peer_email_status(reference: str, request: Request):
+    from utils.peer_email_status import status
+    return await status(get_db(),await get_current_user(request),reference)
+
+
 @router.get('/evidence')
 async def evidence(request: Request):
     return await process.evidence_options(get_db(), await get_current_user(request))

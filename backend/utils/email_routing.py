@@ -80,14 +80,15 @@ async def action_email(db, tenant, event, to, subject, message, link, template_k
                 await db.email_log.delete_one({'_id': claim_id, 'status': 'skipped'})
                 return await action_email(db, tenant, event, to, subject, message, link,
                                           template_key, retry_skipped=True)
-        return {'status': 'skipped', 'reason': 'duplicate_event'}
+        previous=await db.email_log.find_one({'_id':claim_id})
+        return {'status':'skipped','reason':'duplicate_event','previous_status':(previous or {}).get('status','unknown')}
     except Exception:
         logger.warning('Action email claim unavailable for %s; no email dispatched', template_key)
         return {'status': 'failed', 'reason': 'claim_unavailable'}
     try:
         from utils.email_service import send_email
         result = await send_email(db, to=address, subject=subject, html=html, template_key=template_key)
-        await db.email_log.update_one({'_id': claim_id}, {'$set': {'status': result.get('status', 'failed')}})
+        await db.email_log.update_one({'_id': claim_id}, {'$set': {'status': result.get('status', 'failed'), 'delivery_error':result.get('error') or result.get('message') or result.get('reason'), 'delivery_updated_at':datetime.now(timezone.utc).isoformat()}})
         if retry_skipped and result.get('status') == 'skipped':
             await db.email_log.delete_one({'_id': claim_id})
         return result

@@ -538,3 +538,5 @@ export const getPerformanceResultHistory = id => api.get(`/performance/v3/review
 export const downloadReviewPdf = id => api.get(`/performance/${encodeURIComponent(id)}/pdf`, {responseType: 'blob'});
 
 export const getSurveyCompletion = id => api.get(`/surveys/windows/${encodeURIComponent(id)}/completion`);
+
+export const getPeerEmailStatus = id => api.get(`/performance/v3/cycles/${encodeURIComponent(id)}/peer-email-status`);

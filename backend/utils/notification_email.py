@@ -143,7 +143,7 @@ async def deliver_item(db, row):
         # as the bell; raw notification messages never enter email bodies.
         result = await action_email(db, tenant_of(row), event_key(row), address,
             item['title'], message, link,
-            'notification.inbox', retry_skipped=True)
+            'performance.notification' if (row.get('data') or {}).get('performance_v3') else 'notification.inbox', retry_skipped=True)
         if result.get('reason') == 'claim_unavailable' or (result.get('status') not in {'sent', 'failed'} and result.get('reason') != 'duplicate_event'):
             complete = False
     return complete

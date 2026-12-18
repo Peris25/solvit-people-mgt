@@ -41,10 +41,14 @@ async def deliver(db, tenant):
                 addresses = await role_addresses(db, {item['recipient_role']}, tenant)
                 subject_address = await employee_address(db, data.get('employee_id'), tenant)
                 addresses = [address for address in addresses if address != subject_address]
+            outcomes=[]
             for address in addresses:
-                await action_email(db, tenant, 'performance-v3:' + str(item['_id']), address, item['title'],
-                                   await body(db, item, item.get('recipient_id')), portal_link('/performance') + suffix)
-            await db.notifications.update_one({'_id': item['_id']}, {'$set': {'v3_email_pending': False}})
+                outcome=await action_email(db, tenant, 'performance-v3:' + str(item['_id']), address, item['title'],
+                                   await body(db, item, item.get('recipient_id')), portal_link('/performance') + suffix,'performance.notification')
+                outcomes.append('sent' if outcome.get('status')=='sent' or outcome.get('previous_status')=='sent' else outcome.get('previous_status') or outcome.get('status','failed'))
+            accepted=bool(outcomes) and all(status=='sent' for status in outcomes)
+            state='accepted' if accepted else 'no_recipient' if not outcomes else 'failed' if 'failed' in outcomes else 'pending_or_skipped'
+            await db.notifications.update_one({'_id': item['_id']}, {'$set': {'v3_email_pending': not accepted,'v3_email_delivery_state':state,'v3_email_checked_at':process.flow.now()}})
         except Exception:
             logger.warning('Performance notification delivery needs retry; event %s', str(item.get('_id')))
 
