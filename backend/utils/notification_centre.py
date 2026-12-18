@@ -182,6 +182,19 @@ async def related_link(db, user, row, category):
         if data.get('solver_workflow') and data.get('solver_id'):
             await authorize_solver(db, user, data['solver_id'])
             return '/solvers', None
+        if category == 'Performance' and data.get('performance_peer_completion'):
+            from utils import performance_workflows as flow, performance_v3 as process
+            flow.require_hr(user)
+            window=await process.cycle(db,user,data['cycle_id'])
+            if window.get('status') in {'Archived','Cancelled'} or (window.get('peer_round_id') or None)!=data.get('round_id'):return None,None
+            from utils import peer_rounds
+            person=await process.find_employee(db,data.get('reviewer_employee_id'),process.tenant_of(user))
+            if not person:return None,None
+            round=await peer_rounds.active(db,user,window)
+            tasks=await db.performance_peer_tasks.find(process.scoped(user,{'cycle_id':window['id'],'reviewer_employee_id':{'$in':process.reference_ids(person)}})).to_list(None)
+            tasks=[t for t in tasks if (peer_rounds.effective(t,round) if round else not t.get('round_id')) and t.get('status') in {'Assigned','Submitting','Submitted'}]
+            if not tasks or any(t['status']!='Submitted' for t in tasks) or (not round and len(tasks)<5):return None,None
+            return '/performance',None
         if category == 'Performance' and data.get('performance_peer_task_id'):
             from utils.performance_v3_peers import owned_task
             task, employee = await owned_task(db, user, data['performance_peer_task_id'])
@@ -189,6 +202,7 @@ async def related_link(db, user, row, category):
             window=await process.cycle(db,user,task['cycle_id'])
             round=await peer_rounds.active(db,user,window)
             if round and not peer_rounds.effective(task,round):return None,None
+            if task.get('status')=='Submitted':return None,None
             return '/performance?peer=' + quote(task['id'], safe=''), None
         if category == 'Performance' and data.get('performance_alignment_cycle_id'):
             from utils.performance_v3_alignment import windows
@@ -393,8 +407,11 @@ async def list_inbox(db, user, *, category=None, kind=None, read_status="all", o
         kind_value = "Approvals" if action else "Action required" if category_value in ("Onboarding", "Training", "Policies") else "Updates"
         if category_value == "Performance" and (row.get("data") or {}).get("performance_event") in {"created", "performance.assessment.self", "performance.assessment.manager"}:
             kind_value = "Action required"
+        if data.get("performance_peer_completion"):
+            title,message=row["title"],"All assigned 360 reviews submitted."
+        group = str(data.get("cycle_id")) if str(data.get("performance_event") or "").startswith("peer-replacement:") else None
         created = date_value(row.get("created_at"))
-        return {"id": storage_key(row), "title": title, "message": message,
+        return {"_peer_group":group,"id": storage_key(row), "title": title, "message": message,
                         "category": category_value, "kind": kind_value, "sender": "System" if row.get("rule_id") else "Solvit People",
                         "created_at": created.isoformat() if created else None, "link": link, "action": action,
                         # Legacy flags remain a baseline; new reads never change
@@ -405,6 +422,15 @@ async def list_inbox(db, user, *, category=None, kind=None, read_status="all", o
         batch = await asyncio.gather(*(project_notification(row) for row in rows[start:start + 6]))
         visible.extend(item for item in batch if item is not None)
     visible.sort(key=lambda row: (row["created_at"] or "", row["id"]), reverse=True)
+    grouped=[]; seen=set()
+    for row in visible:
+        group=row.pop('_peer_group',None)
+        if group:
+            if group in seen:continue
+            seen.add(group)
+            row.update(title='Your 360 reviews are ready',message='Complete your assigned reviews.',link='/performance')
+        grouped.append(row)
+    visible=grouped
     unread = sum(not row["is_read"] for row in visible)
     filtered = [row for row in visible if (not category or row["category"] == category)
                 and (not kind or row["kind"] == kind)

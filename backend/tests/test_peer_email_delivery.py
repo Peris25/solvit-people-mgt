@@ -90,3 +90,45 @@ def test_completion_overview_contains_counts_not_answers():
  assert result["cycles"] and result["rows"]
  assert all("scores" not in row and "reviewer_employee_id" not in row for row in result["rows"])
  with pytest.raises(HTTPException):run(admin.completion_overview(db,users["p1"]))
+
+
+def test_hr_completion_receipts_are_once_per_reviewer_round_and_portal_only():
+ from utils.peer_completion_notices import sync
+ from .test_peer_rounds import fixture as round_fixture
+ db,users=round_fixture()
+ row={'cycle_id':'cycle','round_id':'round','employee_id':'p1','employee_name':'Synthetic Reviewer','required_submissions':5,'submitted':5,'below_chosen_minimum':False}
+ overview={'rows':[row,{**row,'employee_id':'p2','submitted':4}]}
+ run(sync(db,users['hr'],overview));run(sync(db,users['hr'],overview))
+ notices=[n for n in db.notifications.docs if (n.get('data') or {}).get('performance_peer_completion')]
+ assert len(notices)==3
+ assert all('Synthetic Reviewer completed' in n['title'] and n['v3_email_pending'] is False for n in notices)
+ assert all('scores' not in n['data'] and 'performance_peer_task_id' not in n['data'] for n in notices)
+
+def test_replacement_assignments_collapse_to_one_inbox_card_without_deletion():
+ from utils.notification_centre import list_inbox
+ from .test_notification_centre import fixture as inbox_fixture,notice
+ db,users=inbox_fixture()
+ db.notifications.docs=[notice(recipient_id='staff',category='Performance',data={'performance_v3':True,'cycle_id':'cycle','performance_event':'peer-replacement:'+str(i),'performance_peer_task_id':str(i)}) for i in range(5)]
+ with patch('utils.notification_centre.related_link',new=AsyncMock(return_value=('/performance?peer=task',None))):
+  result=run(list_inbox(db,users['staff']))
+ assert len(result['items'])==1 and result['unread_count']==1
+ assert result['items'][0]['title']=='Your 360 reviews are ready'
+ assert len(db.notifications.docs)==5
+
+
+def test_completion_link_rechecks_work_returned_for_correction():
+ from datetime import date
+ from utils.peer_completion_notices import sync
+ from utils.notification_centre import related_link
+ from utils import performance_v3 as process
+ from .test_peer_rounds import fixture as round_fixture,preview,activate
+ db,users=round_fixture()
+ with patch.object(process,'today',return_value=date(2026,12,10)):
+  activate(db,users,preview(db,users))
+ tasks=[t for t in db.performance_peer_tasks.docs if t.get('round_id') and t['reviewer_employee_id']=='p1']
+ for task in tasks:task['status']='Submitted'
+ run(sync(db,users['hr']))
+ row=next(n for n in db.notifications.docs if (n.get('data') or {}).get('performance_peer_completion') and n['data']['reviewer_employee_id']=='p1')
+ assert run(related_link(db,users['hr'],row,'Performance'))[0]=='/performance'
+ tasks[0]['status']='Assigned'
+ assert run(related_link(db,users['hr'],row,'Performance'))==(None,None)

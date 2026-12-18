@@ -15,7 +15,11 @@ async def setup(request: Request):
 
 @router.get('/completion-overview')
 async def completion_overview(request: Request):
-    return await admin.completion_overview(get_db(),await get_current_user(request))
+    user=await get_current_user(request);db=get_db()
+    overview=await admin.completion_overview(db,user)
+    from utils.peer_completion_notices import sync
+    await sync(db,user,overview)
+    return overview
 
 
 @router.get('/learning')
@@ -155,5 +159,8 @@ async def mutate(kind: str, reference: str, action: str, request: Request, backg
         elif kind == 'reviews' and action == 'resolve-dispute': result = await admin.resolve_dispute(db, user, reference, body)
         else: raise HTTPException(404, 'Unknown performance action')
     from utils.performance_v3_reminders import deliver
+    if kind=='peers' and action=='submit':
+        from utils.peer_completion_notices import after_submission
+        background_tasks.add_task(after_submission,db,process.tenant_of(user))
     background_tasks.add_task(deliver, db, process.tenant_of(user))
     return result
