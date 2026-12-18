@@ -48,3 +48,20 @@ def test_hr_diagnostics_are_read_only_and_scoped():
  assert result["counts"]["portal_notice_missing"]==0
  assert "@" not in str(result)
  with pytest.raises(HTTPException):run(peer_email_status.status(db,users["p1"],"cycle"))
+
+
+def test_peer_reminders_are_portal_only_but_new_requests_still_deliver(monkeypatch):
+ from utils import notification_email
+ monkeypatch.setenv("OUTBOUND_EMAIL_ENABLED","true")
+ db,review,notice=fixture("peer-reminder:task:2026-12-18")
+ notice["data"]["performance_peer_task_id"]="task"
+ db.notifications.docs=[notice]
+ assert notification_email.managed_elsewhere(notice)
+ with patch("utils.email_routing.action_email",new=AsyncMock()) as send:
+  run(reminders.deliver(db,"solvit"))
+ send.assert_not_awaited()
+ assert notice["v3_email_pending"] is False
+ assert notice["v3_email_delivery_state"]=="portal_reminder_only"
+ for event in ("peer-replacement:new-task","peer-correction:corrected-task"):
+  notice["data"]["performance_event"]=event
+  assert not notification_email.managed_elsewhere(notice)

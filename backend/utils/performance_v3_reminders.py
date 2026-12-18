@@ -24,6 +24,9 @@ async def deliver(db, tenant):
                 if window and window.get('status') in {'Archived','Cancelled'}:
                     await db.notifications.update_one({'_id':item['_id']},{'$set':{'v3_email_pending':False}})
                     continue
+            if data.get('performance_peer_task_id') and str(data.get('performance_event') or '').startswith('peer-reminder:'):
+                await db.notifications.update_one({'_id':item['_id']},{'$set':{'v3_email_pending':False,'v3_email_delivery_state':'portal_reminder_only'}})
+                continue
             if data.get('performance_peer_task_id') and data.get('cycle_id'):
                 from utils import peer_rounds
                 if window and window.get('peer_round_id'):
