@@ -130,3 +130,12 @@ test('an automatic round with no eligible assigned colleagues never shows manual
  expect(container.querySelector('[aria-label="Colleague to review"]')).toBeNull();
  expect(container.textContent).toContain('cannot add or remove colleagues');
 });
+
+
+test('opening a requested review brings its form into view and focuses it',async()=>{
+ const scroll=jest.fn();Element.prototype.scrollIntoView=scroll;
+ await act(async()=>root.render(<PeerReviewSelector initialTaskId="one"/>));
+ const form=container.querySelector('form[aria-label="Peer review for First colleague"]');
+ expect(form).not.toBeNull();expect(document.activeElement).toBe(form);expect(scroll).toHaveBeenCalled();
+ delete Element.prototype.scrollIntoView;
+});

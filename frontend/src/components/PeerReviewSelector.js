@@ -11,6 +11,8 @@ export default function PeerReviewSelector({ initialTaskId = '', onSubmitted }) 
   const [automaticCycles,setAutomaticCycles]=useState([]);
   const [choices, setChoices] = useState([]); const [cycleId, setCycleId] = useState(''); const [colleagueId, setColleagueId] = useState('');
   const openedInitialTask = useRef('');
+  const formRef=useRef(null);const statusRef=useRef(null);
+  useEffect(()=>{if(initialTaskId){statusRef.current?.scrollIntoView?.({block:'center'});}},[initialTaskId]);
   const [error, setError] = useState(''); const [message, setMessage] = useState(''); const [busy, setBusy] = useState(false); const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
@@ -37,6 +39,7 @@ export default function PeerReviewSelector({ initialTaskId = '', onSubmitted }) 
   const cycleTasks = (tasks || []).filter(task => !cycleId || task.cycle_id === cycleId);
   const available = cycleTasks.filter(t => t.can_submit);
   const selected = available.find(t => t.id === taskId);
+  useEffect(()=>{if(selected?.id){formRef.current?.scrollIntoView?.({block:'start'});formRef.current?.focus({preventScroll:true});}},[selected?.id]);
   const cycleChoices = choices.filter(choice => choice.cycle_id === cycleId);
   const unchosen = cycleChoices.filter(choice => !cycleTasks.some(task => task.employee_id === choice.employee_id));
   const cycles = [...new Map([...automaticCycles.map(cycle=>[cycle.id,cycle.title]),...choices.map(choice => [choice.cycle_id, choice.cycle_title]), ...(tasks || []).map(task => [task.cycle_id, choices.find(choice => choice.cycle_id === task.cycle_id)?.cycle_title || automaticCycles.find(cycle=>cycle.id===task.cycle_id)?.title || 'Review cycle'])]).entries()].filter(([id]) => id);
@@ -86,9 +89,9 @@ export default function PeerReviewSelector({ initialTaskId = '', onSubmitted }) 
   };
   return <section className="performance-v3" aria-label="Choose colleague for 360 peer review">
     <h2>Review your colleagues</h2>{automatic?<p>HR has assigned these colleagues for a replacement 360 round. Complete each assigned review. Earlier submissions remain preserved; you cannot add or remove colleagues.</p>:<p>Choose at least 5 colleagues to review from anyone in the company. You can add as many more as you like. You cannot review yourself. Each colleague needs an open review in the selected cycle. Reviews use the approved 0–10 values scale.</p>}
-    {error && <p role="alert">{error} <button type="button" disabled={busy} onClick={() => setAttempt(n => n + 1)}>Refresh eligible colleagues</button></p>}
+    {error && <p ref={statusRef} role="alert">{error} <button type="button" disabled={busy} onClick={() => setAttempt(n => n + 1)}>Refresh eligible colleagues</button></p>}
     {message && <p role="status">{message}</p>}
-    {!tasks && !error && <p role="status" aria-live="polite">Loading peer review…</p>}
+    {!tasks && !error && <p ref={statusRef} role="status" aria-live="polite">Loading peer review…</p>}
     {tasks && <section className="pv-card" aria-label="My colleagues to review"><h3>My colleagues to review</h3>
       {cycles.length > 1 && <label>Review cycle<select disabled={busy} value={cycleId} onChange={event => { setCycleId(event.target.value); setTaskId(''); setColleagueId(''); setValues(blank()); }}>{cycles.map(([id, title]) => <option key={id} value={id}>{title}</option>)}</select></label>}
       <p aria-live="polite">{cycleTasks.filter(task => task.status === 'Submitted').length} of {cycleTasks.length} submitted · {automatic ? 'Assigned by HR' : minimumChosen ? 'Minimum of 5 chosen' : `${Math.max(0, 5 - cycleTasks.length)} more colleagues needed`}</p>
@@ -97,7 +100,7 @@ export default function PeerReviewSelector({ initialTaskId = '', onSubmitted }) 
       {automatic?<p>Assignments are managed by HR. Save your draft before opening another assigned review. Submitted versions remain preserved if HR requests a correction.</p>:<p>You can remove an unstarted review from your list. Save your draft before changing colleagues. Submitted reviews are final.</p>}
     </section>}
     {tasks && !available.length && <p>No peer reviews are currently open for you. Contact HR to confirm the cycle dates and reviewer assignments.</p>}
-    {!!available.length && <form className="pv-peer-form" onSubmit={submit}>
+    {!!available.length && <form ref={formRef} tabIndex={-1} aria-label={selected?`Peer review for ${selected.employee_name}`:'Peer review form'} className="pv-peer-form" style={{scrollMarginTop:24}} onSubmit={submit}>
       {!automatic && <label>Colleague to review<select required aria-label="Colleague to review" disabled={busy} value={selected ? taskId : ''} onChange={e => { const task = available.find(item => item.id === e.target.value); if (task) chooseTask(task); else { setTaskId(''); setValues(blank()); } }}>
         <option value="">Select a colleague…</option>{available.map(t => <option key={t.id} value={t.id}>{[t.employee_name, t.role_title, t.department].filter(Boolean).join(' — ')}</option>)}
       </select></label>}{!automatic && <p>Changing the colleague clears unsaved ratings.</p>}
