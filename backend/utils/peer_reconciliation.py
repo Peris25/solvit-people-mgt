@@ -49,7 +49,7 @@ async def prepare(db,user,reference,body):
     if row.get('version')!=body.get('expected_version'):flow.fail('This review changed. Refresh before preparing revised results.',409)
     if not row.get('peer_reconciliation_required'):flow.fail('This replacement result has already been reconciled.',409)
     if cycle.get('status')!='Open' or round.get('status')!='Active':flow.fail('The replacement round is not available for reconciliation.',409)
-    if not row.get('peer_replacement_frozen') and process.today().isoformat()<=round.get('collection_ends_on',round['due_on']):flow.fail('Wait until the replacement collection deadline, including correction extensions, has passed.',409)
+    if not round.get('collection_closed_at') and not row.get('peer_replacement_frozen') and process.today().isoformat()<=round.get('collection_ends_on',round['due_on']):flow.fail('Wait until the replacement collection deadline, including correction extensions, has passed.',409)
     if row.get('status') not in {'Manager_Submitted','HR_Reviewed','Completed'} or not row.get('manager_assessment'):flow.fail('Complete the manager assessment before preparing revised results.',409)
     a=float(scoring.number(row.get('section_a_score'),1,3))
     responses=await db.performance_peer_responses.find(process.scoped(user,{'review_id':row['id'],**peer_rounds.response_filter(user,round)})).to_list(None)

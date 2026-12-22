@@ -1,0 +1,24 @@
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import PeerBulkReconciliation from './PeerBulkReconciliation';
+import * as api from '../services/api';
+jest.mock('../services/api');
+global.IS_REACT_ACT_ENVIRONMENT=true;
+let container,root;
+beforeEach(()=>{container=document.createElement('div');document.body.appendChild(container);root=createRoot(container);});
+afterEach(async()=>{await act(async()=>root.unmount());container.remove();jest.resetAllMocks();});
+test('closing and approving all results require separate confirmations and show blocked employees',async()=>{
+ const updated=jest.fn();
+ api.performanceV3Action.mockResolvedValueOnce({data:{id:'batch',entries:[{review_id:'one',employee_name:'Ready employee',status:'Ready',response_count:3,proposed_score:1.5},{review_id:'two',employee_name:'Blocked employee',status:'Blocked',reason:'At least three responses required'}]}}).mockResolvedValueOnce({data:{status:'Processed',entries:[{review_id:'one',employee_name:'Ready employee',status:'Approved'},{review_id:'two',employee_name:'Blocked employee',status:'Blocked'}]}});
+ await act(async()=>root.render(<PeerBulkReconciliation cycleId="cycle" onUpdated={updated}/>));
+ const button=text=>[...container.querySelectorAll('button')].find(b=>b.textContent===text);
+ expect(button('Close collection and preview all results').disabled).toBe(true);
+ await act(async()=>{const input=container.querySelector('textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'Finalize completed feedback now');input.dispatchEvent(new Event('input',{bubbles:true}));});
+ await act(async()=>container.querySelector('input[type=checkbox]').click());
+ await act(async()=>button('Close collection and preview all results').click());
+ expect(container.textContent).toContain('Blocked employee');expect(button('Approve all ready results').disabled).toBe(true);
+ await act(async()=>container.querySelectorAll('input[type=checkbox]')[1].click());
+ await act(async()=>button('Approve all ready results').click());
+ expect(api.performanceV3Action).toHaveBeenLastCalledWith('cycles','cycle','peer-bulk-approve',{batch_id:'batch',confirmed:true,notes:'Finalize completed feedback now'});
+ expect(container.textContent).toContain('1 results approved');
+});

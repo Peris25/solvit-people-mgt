@@ -181,6 +181,7 @@ async def collection_open(db, user, task):
     review = await db.performance_reviews.find_one(process.scoped(user, {'id': task['review_id']}))
     round=await peer_rounds.active(db,user,window)
     if round:
+        if round.get('collection_closed_at'):flow.fail('HR has closed replacement collection. Existing answers are preserved.',409)
         if not peer_rounds.effective(task,round):flow.fail('This earlier task is preserved in history. Open your current replacement peer-review assignment.',409)
         if window.get('status')!='Open' or round.get('status')!='Active':flow.fail('The replacement peer-review round is not open.',409)
         if not review or review.get('status') in {'Archived','Cancelled'}:flow.fail('This colleague no longer has an eligible review.',409)

@@ -131,6 +131,9 @@ async def mutate(kind: str, reference: str, action: str, request: Request, backg
         elif kind == 'cycles' and action == 'peer-round-activate':
             from utils.peer_rounds import activate
             result=await activate(db,user,reference,body)
+        elif kind == 'cycles' and action in {'peer-bulk-prepare','peer-bulk-approve'}:
+            from utils import peer_bulk_reconciliation as bulk
+            result=await (bulk.prepare(db,user,reference,body) if action=='peer-bulk-prepare' else bulk.approve(db,user,reference,body))
         elif kind == 'cycles' and action == 'peer-round-return':
             from utils.peer_rounds import return_for_correction
             result=await return_for_correction(db,user,reference,body)

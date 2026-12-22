@@ -1,3 +1,4 @@
+import PeerBulkReconciliation from './PeerBulkReconciliation';
 import React,{useState} from 'react';
 import * as api from '../services/api';
 import {errorText} from './PerformanceV3Panel';
@@ -10,7 +11,7 @@ export default function PeerReconciliation({round,onUpdated}) {
   const [notes,setNotes]=useState('');const [confirmed,setConfirmed]=useState(false);
   const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [message,setMessage]=useState('');
   const row=round.reviews?.find(r=>r.review_id===selected);
-  return <section aria-label="Reconcile replacement 360 results"><h3>Reconcile replacement 360 results</h3>
+  return <section aria-label="Reconcile replacement 360 results"><PeerBulkReconciliation cycleId={round.cycle_id} onUpdated={onUpdated}/><h3>Reconcile replacement 360 results</h3>
     <p>Prepare one employee at a time after collection closes. Preparation freezes their replacement responses for review. Scores stay unchanged and no notifications are sent until approval.</p>
     <label>Employee<select disabled={busy} value={selected} onChange={e=>{setSelected(e.target.value);setCandidate(null);setConfirmed(false);setNotes('');setError('');setMessage('');}}><option value="">Choose employee</option>{(round.reviews||[]).map(r=><option key={r.review_id} value={r.review_id}>{r.employee_name}{!r.pending?' - reconciled':''}</option>)}</select></label>
     {row&&!row.can_prepare&&<p>{row.blocked_reason}</p>}

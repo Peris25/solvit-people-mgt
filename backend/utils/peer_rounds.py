@@ -45,16 +45,16 @@ async def detail(db,user,cycle):
         if user.get('employee_id')==row['employee_id']:reason='Another HR approver must reconcile your review.'
         elif not row.get('peer_reconciliation_required'):reason='Revised results already approved.'
         elif cycle.get('status')!='Open' or round.get('status')!='Active':reason='The replacement round is not active.'
-        elif not row.get('peer_replacement_frozen') and process.today().isoformat()<=round.get('collection_ends_on',round['due_on']):reason='Wait until the replacement collection deadline has passed.'
+        elif not round.get('collection_closed_at') and not row.get('peer_replacement_frozen') and process.today().isoformat()<=round.get('collection_ends_on',round['due_on']):reason='Wait until the replacement collection deadline has passed.'
         elif row.get('status') not in {'Manager_Submitted','HR_Reviewed','Completed'} or not row.get('manager_assessment') or row.get('section_a_score') is None:reason='Complete the manager assessment first.'
         elif len((row.get('self_assessment') or {}).get('values') or [])!=5:reason='Five self-assessment values are required for comparison.'
         review_status.append({'review_id':row['id'],'employee_name':names.get(row['employee_id'],'Employee'),'version':row['version'],
             'frozen':bool(row.get('peer_replacement_frozen')),'pending':bool(row.get('peer_reconciliation_required')),'can_prepare':reason is None,'blocked_reason':reason})
-    return {'id':round['id'],'status':round['status'],'reviews':review_status,'starts_on':round['starts_on'],'due_on':round['due_on'],'collection_ends_on':round.get('collection_ends_on',round['due_on']),
+    return {'id':round['id'],'cycle_id':cycle['id'],'collection_closed_at':round.get('collection_closed_at'),'status':round['status'],'reviews':review_status,'starts_on':round['starts_on'],'due_on':round['due_on'],'collection_ends_on':round.get('collection_ends_on',round['due_on']),
             'assignments':len(current),'submitted':sum(t['status']=='Submitted' for t in current),'superseded_count':len(tasks)-len(current),
             'notifications_queued':round.get('notifications_queued',False),
             'tasks':[{'id':t['id'],'reviewer_name':names.get(t['reviewer_employee_id'],'Employee'),'employee_name':names.get(t['employee_id'],'Employee'),
-                      'can_return':round.get('status')=='Active' and not by_id.get(t['review_id'],{}).get('peer_replacement_frozen') and bool(by_id.get(t['review_id'],{}).get('peer_reconciliation_required')),'relationship':t['system_relationship'],'status':t['status'],'due_on':t['due_on'],'started':bool(t.get('started_at'))} for t in current]}
+                      'can_return':not round.get('collection_closed_at') and round.get('status')=='Active' and not by_id.get(t['review_id'],{}).get('peer_replacement_frozen') and bool(by_id.get(t['review_id'],{}).get('peer_reconciliation_required')),'relationship':t['system_relationship'],'status':t['status'],'due_on':t['due_on'],'started':bool(t.get('started_at'))} for t in current]}
 
 
 async def decorate(db,user,cycle,plan):
@@ -160,6 +160,7 @@ async def return_for_correction(db,user,reference,body):
     review=await db.performance_reviews.find_one(process.scoped(user,{'id':task['review_id']}))
     reviewer=await process.find_employee(db,task['reviewer_employee_id'],process.tenant_of(user))
     if not review or review.get('status') in {'Archived','Cancelled'} or not reviewer or not planner.eligible(reviewer):flow.fail('The reviewer or review is no longer eligible for correction. Existing work is preserved.',409)
+    if round.get('collection_closed_at'):flow.fail('HR has closed replacement collection. Existing answers are preserved.',409)
     if review.get('peer_replacement_frozen'):flow.fail('HR has frozen these replacement responses for result reconciliation. Existing answers are preserved.',409)
     if review.get('peer_replacement_round_id')!=round['id'] or not review.get('peer_reconciliation_required'):flow.fail('Replacement results are already reconciled or need administrator recovery. Existing responses are preserved.',409)
     draft={key:deepcopy(response[key]) for key in ('scores','retain','strengthens_team','more_effective') if key in response}
@@ -181,6 +182,8 @@ async def submit_response(db,user,task,response,late_submission=None):
     """Atomic completion for replacement tasks; the original-round writer is unchanged."""
     async with await db.client.start_session() as session:
         async with session.start_transaction():
+            round=await db.system_settings.find_one(process.scoped(user,{'_id':ObjectId(task['round_id']),'category':CATEGORY}),session=session)
+            if not round or round.get('collection_closed_at'):flow.fail('HR has closed replacement collection. Existing answers are preserved.',409)
             current=await db.performance_peer_tasks.find_one({'_id':task['_id']},session=session)
             if not current or current.get('status')!='Assigned' or current.get('round_id')!=task['round_id']:flow.fail('This replacement task has already changed. Refresh before retrying.',409)
             result=await db.performance_peer_tasks.update_one({'_id':task['_id'],'status':'Assigned'},{'$set':{'status':'Submitting'}},session=session)

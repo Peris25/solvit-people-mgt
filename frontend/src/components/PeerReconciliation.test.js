@@ -15,13 +15,13 @@ test('preview never approves automatically and publication needs explicit confir
  api.performanceV3Action.mockResolvedValue({data:{status:'Published'}});
  await act(async()=>root.render(<PeerReconciliation round={round} onUpdated={onUpdated}/>));
  await change(container.querySelector('select'),'review');
- await act(async()=>container.querySelector('button').click());
+ await act(async()=>[...container.querySelectorAll('button')].find(b=>b.textContent==='Prepare revised results preview').click());
  expect(api.previewPeerResult).toHaveBeenCalledWith('review',{expected_version:'v1'});
  expect(api.performanceV3Action).not.toHaveBeenCalled();
  expect(container.textContent).toContain('previous result and acknowledgement remain in history');
  expect(container.querySelector('button.primary').disabled).toBe(true);
- await change(container.querySelector('textarea'),'Revised 360 approved after review');
- await act(async()=>container.querySelector('input[type="checkbox"]').click());
+ await change(container.querySelector('form textarea'),'Revised 360 approved after review');
+ await act(async()=>container.querySelector('form input[type="checkbox"]').click());
  await act(async()=>container.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
  expect(api.performanceV3Action).toHaveBeenCalledWith('reviews','review','peer-reconcile-approve',{candidate_id:'candidate',confirmed:true,notes:'Revised 360 approved after review'});
  expect(onUpdated).toHaveBeenCalledTimes(1);
@@ -30,7 +30,7 @@ test('preview never approves automatically and publication needs explicit confir
 test('blocked collection clearly explains why preparation is unavailable',async()=>{
  await act(async()=>root.render(<PeerReconciliation round={{reviews:[{...round.reviews[0],can_prepare:false,blocked_reason:'Wait until the replacement collection deadline has passed.'}]}} onUpdated={jest.fn()}/>));
  await change(container.querySelector('select'),'review');
- expect(container.querySelector('button').disabled).toBe(true);
+ expect([...container.querySelectorAll('button')].find(b=>b.textContent==='Prepare revised results preview').disabled).toBe(true);
  expect(container.textContent).toContain('Wait until the replacement collection deadline');
  expect(api.previewPeerResult).not.toHaveBeenCalled();
 });
