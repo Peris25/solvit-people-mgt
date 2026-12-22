@@ -126,3 +126,13 @@ def test_own_administrative_publication_requires_independent_submission_evidence
  entry=next(e for e in batch['entries'] if e['review_id']==row['id'])
  assert entry['status']=='Blocked' and 'independently submitted manager' in entry['reason']
  assert not row.get('released_at') and row['peer_reconciliation_required']
+
+
+def test_own_manager_final_preview_does_not_expose_unreleased_peer_answers():
+ from utils import peer_reconciliation as reconcile
+ db,users,row,tasks=ready();operator={**users['p1'],'role':'hr_admin'}
+ row['manager_submitted_at']='2026-12-20T10:00:00+00:00';row['line_manager_id']='md'
+ run(bulk.prepare(db,operator,'cycle',{**BODY,'manager_score_final':True}))
+ candidate=run(reconcile.prepare(db,operator,row['id'],{'expected_version':row['version'],'manager_score_final':True}))
+ assert candidate['new_results']['overall_score']==row['section_a_score']
+ assert not candidate['new_results']['peer_summary'] and candidate['new_results']['section_b_score'] is None

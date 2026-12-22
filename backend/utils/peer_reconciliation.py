@@ -27,10 +27,17 @@ def source_fingerprint(row,cycle):
 def response_fingerprint(rows):return digest(sorted(rows,key=lambda r:str(r['_id'])))
 
 
-def view(candidate):
+def view(candidate,hide_peer=False):
     result={key:deepcopy(candidate[key]) for key in ('id','review_id','round_id','employee_name','status','prepared_at','old_results','new_results','was_released','response_count','source_version','unresolved_dispute','retained_previous_360','replacement_response_count','manager_score_final') if key in candidate}
     for field in ('comments','strengthens_team','more_effective'):
         secrets.SystemRandom().shuffle(result['new_results']['peer_summary'].get(field,[]))
+    if hide_peer:
+        result['new_results']['peer_summary']={}
+        result['new_results']['section_b_score']=None
+        result['new_results']['nine_box_placement']=None
+        if not candidate.get('was_released'):
+            result['old_results']['section_b_score']=None
+            result['old_results']['nine_box_placement']=None
     return result
 
 
@@ -91,7 +98,7 @@ async def prepare(db,user,reference,body):
     source=source_fingerprint(row,cycle);response_hash=digest({'replacement':response_fingerprint(responses),'previous':baseline}) if retained else response_fingerprint(responses)
     identity=process.key('peer-result-candidate',process.tenant_of(user),round['id'],row['id'],source,response_hash,*(['manager-final'] if manager_final else []))
     previous=await db.system_settings.find_one({'_id':identity,'tenant_id':process.tenant_of(user),'category':CATEGORY})
-    if previous:return view(previous)
+    if previous:return view(previous,hide_peer=user.get('employee_id') in process.reference_ids(employee) and not flow.released(row))
     candidate={'_id':identity,'id':str(identity),'tenant_id':process.tenant_of(user),'category':CATEGORY,'review_id':row['id'],'round_id':round['id'],
         'employee_name':employee.get('full_name'),'status':'Prepared','prepared_at':flow.now(),'prepared_by':user['id'],'source_version':row['version'],
         'source_fingerprint':source,'response_fingerprint':response_hash,'response_count':peer.get('response_count',len(old_responses) if retained else len(responses)),'replacement_response_count':len(responses),'retained_previous_360':retained,'manager_score_final':manager_final,'previous_360_fingerprint':baseline,'was_released':flow.released(row),
@@ -105,7 +112,7 @@ async def prepare(db,user,reference,body):
             await db.performance_reviews.update_one({'_id':row['_id']},{'$set':{'peer_replacement_frozen':True,'peer_result_candidate_id':candidate['id'],**({'peer_reconciliation_required':True} if manager_final else {})}},session=session)
             await db.audit_logs.insert_one({'tenant_id':process.tenant_of(user),'event':'performance.v3.peer_result.prepared','entity_id':row['id'],'actor_id':user['id'],'timestamp':flow.now(),
                 'metadata':{'round_id':round['id'],'candidate_id':candidate['id'],'response_count':len(responses)}},session=session)
-    return view(candidate)
+    return view(candidate,hide_peer=user.get('employee_id') in process.reference_ids(employee) and not flow.released(row))
 
 
 async def hr_notices(db,row,event,title):
