@@ -128,11 +128,11 @@ export default function PerformanceWorkflow({ review, onUpdated }) {
     {!probation && review.can_hr_review && review.status === 'Manager_Submitted' && <form onSubmit={e => { e.preventDefault(); perform(() => api.submitReviewAssessment(review.id, 'hr', { ...hr, section_b_score: Number(hr.section_b_score), section_c_score: Number(hr.section_c_score) })); }}>
       <h4>HR review</h4><p>Approved policy: {review.scoring_policy?.weights?.join(' / ')} · Section C: {review.scoring_policy?.section_c}. Use verified normalized evidence; do not infer missing feedback.</p>
       {[['section_b_score','Section B score'],['section_c_score','Section C score']].map(([key, label]) => <label key={key} style={field}>{label}<input required type="number" min="1" max="3" step="0.1" value={hr[key]} onChange={e => setHr(previous => ({ ...previous, [key]: e.target.value }))} /></label>)}
-      {[['evidence_reference','Verified score-source reference'],['summary','Employee-facing HR summary']].map(([key, label]) => <label key={key} style={field}>{label}<textarea required value={hr[key]} onChange={e => setHr(previous => ({ ...previous, [key]: e.target.value }))} /></label>)}
+      {[['evidence_reference','Verified score-source reference'],['summary','Internal HR summary']].map(([key, label]) => <label key={key} style={field}>{label}<textarea required value={hr[key]} onChange={e => setHr(previous => ({ ...previous, [key]: e.target.value }))} /></label>)}
       <button style={button} disabled={busy}>Approve HR review</button>
     </form>}
     {probation && review.can_hr_review && review.status==='Manager_Submitted' && <form onSubmit={e=>{e.preventDefault();perform(()=>api.submitReviewAssessment(review.id,'hr',{summary:hr.summary}));}}><h4>HR probation review</h4><p>Review the manager recommendation. Employment status remains unchanged.</p><label style={field}>HR summary<textarea required value={hr.summary} onChange={e=>setHr(v=>({...v,summary:e.target.value}))} /></label><button style={button} disabled={busy}>Approve HR review</button></form>}
     {review.can_hr_review && review.status === 'HR_Reviewed' && <button style={button} disabled={busy} onClick={() => perform(() => api.submitReviewAssessment(review.id, 'release', {}))}>{probation?'Release probation outcome to employee':'Release scores to employee'}</button>}
-    {review.hr_summary && <p>{review.hr_summary}</p>}
+    {review.can_view_internal_performance&&review.hr_summary&&!/^results ready to be released[.!]?$/i.test(review.hr_summary.trim())&&<p>{review.hr_summary}</p>}
   </section>;
 }

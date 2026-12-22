@@ -1,3 +1,4 @@
+import CompanyPerformanceOverview from '../components/CompanyPerformanceOverview';
 import ReviewPdfButton from '../components/ReviewPdfButton';
 import ActionButton from '../components/ActionButton';
 import TalentDensityCard from '../components/TalentDensityCard';
@@ -218,11 +219,13 @@ export default function Performance() {
         )}
       </div>
 
+      {['hr_admin','hr_manager','general_manager','executive'].includes(user?.role)&&<CompanyPerformanceOverview key={user.id}/>}
+      {user?.role==='executive'&&<TalentDensityCard data={talentDensity}/>}
       {error && <div role="alert">{error} <button onClick={load}>Retry</button></div>}
       {user?.employee_id && <section className="performance-v3" aria-label="My self-review"><div className="pv-card"><h2>My self-review</h2>
         {loading ? <p>Loading your reviews…</p> : ownReviews.length ? ownReviews.map(review => <div key={review.id} style={{marginBottom:12}}><strong>{review.cycle_type?.replaceAll('_', ' ') || 'Performance review'} {review.cycle_year}{review.review_month ? ` · Month ${review.review_month}` : ''}</strong><p>Status: {review.status?.replaceAll('_', ' ')}{review.self_due_on ? ` · Self-review due: ${fmtDate(review.self_due_on)}` : ''}</p><button type="button" className={review.can_self_assess ? 'primary' : ''} onClick={() => openView(review)}>{review.can_self_assess ? 'Complete my self-review' : 'View my review'}</button>{!review.can_self_assess && ['Self_Submitted', 'Manager_Submitted', 'HR_Reviewed'].includes(review.status) && <p>Your self-review has been submitted. You can view it here; contact HR if a correction is needed.</p>}</div>) : <p>No performance review has been sent to your account yet. HR must create and send your Annual or Probation review before you can complete the form. Your role KPIs below are reference information.</p>}
       </div></section>}
-      {user?.employee_id && <MyRoleKpis key={user.employee_id} />}
+      {user?.employee_id && user?.role!=='executive' && <MyRoleKpis key={user.employee_id} />}
       {reviews.some(review => review.can_manage && review.status === 'Self_Submitted') && <section className="pv-card" aria-label="Reviews to assess"><h2>Reviews to assess</h2><p>Your employees have submitted their self-reviews. Open a review, enter manager scores and comments, then submit to HR.</p>{reviews.filter(review => review.can_manage && review.status === 'Self_Submitted').map(review => <div key={review.id}><strong>{review.employee_name}</strong><p>{review.cycle_type?.replaceAll('_', ' ')} {review.cycle_year} | Manager assessment due: {fmtDate(review.manager_due_on)}</p><button type="button" className="primary" onClick={() => openView(review)}>Complete manager review</button></div>)}</section>}
       {isHR && <KpiTemplate reviews={reviews} onUpdated={load} />}
       <PerformanceV3Panel user={user} onUpdated={load} createOpen={showCreate === true} onCloseCreate={() => setShowCreate(false)} onOpenReview={openView} />
@@ -235,7 +238,7 @@ export default function Performance() {
       </section>}
       <p style={{ fontSize: '12px', color: '#525252' }}>Talent-density component weights below describe the aggregate dashboard metric, not an individual review score. Each review uses its approved cycle policy.</p>
       {/* Talent Density Score banner (correction §3) */}
-      <TalentDensityCard data={talentDensity} />
+      {user?.role!=='executive'&&<TalentDensityCard data={talentDensity} />}
 
       {isHR && <div style={{display:'flex',gap:12,alignItems:'center',marginBottom:16,flexWrap:'wrap'}}>
         <button type="button" onClick={()=>setSelected(reviews.filter(r=>r.can_delete).slice(0,100).map(r=>r.id))}>Select unsubmitted drafts</button>
@@ -375,7 +378,7 @@ export default function Performance() {
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', fontSize: '12px' }}>
                 <div><strong style={{ color: '#525252', textTransform: 'uppercase', fontSize: '10px', letterSpacing: '0.12em', fontFamily: 'Barlow' }}>Status:</strong> <span style={{ marginLeft: '6px' }}>{viewReview.status || '—'}</span></div>
-                <div><strong style={{ color: '#525252', textTransform: 'uppercase', fontSize: '10px', letterSpacing: '0.12em', fontFamily: 'Barlow' }}>9-Box:</strong> <span style={{ marginLeft: '6px' }}>{(viewReview.nine_box_placement || '—').replace('_', ' ')}</span></div>
+                {viewReview.can_view_internal_performance&&(<div><strong style={{ color: '#525252', textTransform: 'uppercase', fontSize: '10px', letterSpacing: '0.12em', fontFamily: 'Barlow' }}>9-Box:</strong> <span style={{ marginLeft: '6px' }}>{(viewReview.nine_box_placement || '—').replace('_', ' ')}</span></div>)}
                 {viewReview.manager_comments && <div style={{ gridColumn: '1 / -1' }}><strong style={{ color: '#525252', textTransform: 'uppercase', fontSize: '10px', letterSpacing: '0.12em', fontFamily: 'Barlow' }}>Manager Comments:</strong><p style={{ marginTop: '4px' }}>{viewReview.manager_comments}</p></div>}
                 {viewReview.employee_comments && <div style={{ gridColumn: '1 / -1' }}><strong style={{ color: '#525252', textTransform: 'uppercase', fontSize: '10px', letterSpacing: '0.12em', fontFamily: 'Barlow' }}>Employee Comments:</strong><p style={{ marginTop: '4px' }}>{viewReview.employee_comments}</p></div>}
               </div>

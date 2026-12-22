@@ -9,6 +9,6 @@ test('shows the current weights and weighted component contributions',async()=>{
     expect(container.textContent).toContain('50% weight');expect(container.textContent).toContain('30% weight');expect(container.textContent).toContain('20% weight');
     expect(container.textContent).toContain('73.2%');expect(container.textContent).toContain('40.00 points');expect(container.textContent).toContain('18.00 points');expect(container.textContent).toContain('15.20 points');
     await act(async()=>root.render(<TalentDensityCard data={{score_pct:null,components:{}}}/>));
-    expect(container.querySelector('.talent-density-total strong').textContent).toBe('Awaiting data');
+    expect(container.querySelector('.talent-density-total strong').textContent).toBe('Unavailable');
   }finally{await act(async()=>root.unmount());container.remove();}
 });

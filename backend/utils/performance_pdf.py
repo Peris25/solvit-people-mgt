@@ -1,5 +1,6 @@
 """Render only the caller-authorized projection, never the source record."""
 from html import escape
+from copy import deepcopy
 from io import BytesIO
 from reportlab.lib import colors
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -10,6 +11,9 @@ VALUES=['Integrity','Hard Work & Ownership','Teamwork & Decency','Solution Orien
 
 
 def render(review):
+    review=deepcopy(review)
+    if not review.get('can_view_internal_performance'):
+        for field in ('nine_box_placement','hr_summary','peer_reconciliation_note'):review.pop(field,None)
     stream=BytesIO();styles=getSampleStyleSheet()
     styles.add(ParagraphStyle(name='ReviewBody',fontName='Helvetica',fontSize=10,leading=15,spaceAfter=7,wordWrap='CJK'))
     styles.add(ParagraphStyle(name='ReviewHeading',parent=styles['Heading2'],textColor=colors.HexColor('#d71936'),spaceBefore=16,spaceAfter=9))

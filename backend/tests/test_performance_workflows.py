@@ -416,7 +416,9 @@ def test_hr_own_unpublished_placement_is_not_leaked_by_matrix():
     with patch.object(performance,'get_db',return_value=db), patch.object(performance,'get_current_user',return_value=actor):
         assert all(not items for items in run(performance.get_nine_box_matrix(None,2026)).values())
         db.performance_reviews.docs[0].update(released_at=service.now(),released_by='another-authorized-hr')
-        assert run(performance.get_nine_box_matrix(None,2026))['Stars'][0]['score'] == 1.2
+        assert all(not items for items in run(performance.get_nine_box_matrix(None,2026)).values())
+        own=service.projection(db.performance_reviews.docs[0],actor,db.employees.docs[0])
+        assert own['overall_score']==1.2 and 'nine_box_placement' not in own
 
 
 def test_manager_proposal_notifies_hr_and_employee_then_hr_confirms_both_participants():

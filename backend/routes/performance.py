@@ -239,6 +239,29 @@ async def delete_draft_reviews(request: Request):
         return await delete_drafts(db, user, body)
 
 
+@router.get('/company-overview')
+async def company_overview(request: Request, cycle_id: Optional[str] = None):
+    from utils.performance_company import overview
+    return await overview(get_db(),await get_current_user(request),cycle_id)
+
+
+@router.get('/company-overview/{reference}/pdf')
+async def company_review_pdf(reference: str, request: Request):
+    from fastapi.responses import Response
+    from utils.performance_company import detail
+    from utils.performance_pdf import render
+    user=await get_current_user(request);db=get_db()
+    review=await detail(db,user,reference)
+    await workflow.audit(db,user,'performance.company.pdf.downloaded',{'id':reference})
+    return Response(render(review),media_type='application/pdf',headers={'Cache-Control':'no-store','Content-Disposition':'attachment; filename="performance-review.pdf"'})
+
+
+@router.get('/company-overview/{reference}')
+async def company_review_detail(reference: str, request: Request):
+    from utils.performance_company import detail
+    return await detail(get_db(),await get_current_user(request),reference)
+
+
 @router.get("")
 async def list_reviews(request: Request, employee_id: Optional[str] = None, cycle_year: Optional[int] = None, status: Optional[str] = None):
     user = await get_current_user(request)
@@ -386,16 +409,8 @@ async def get_talent_density_kpi(request: Request, cycle_year: Optional[int] = N
     if cycle_collection is not None:
         v3_cycles = await cycle_collection.find({'$and': [tenant_query(tenant_of(user)), {'workflow_version': 3, 'cycle_year': year, 'status': {'$nin': ['Archived', 'Cancelled']}}]}).sort('starts_on', -1).to_list(1)
         if v3_cycles:
-            aggregate = {}
-            if user.get('role') in workflow.HR:
-                from utils.performance_v3_alignment import report
-                try: aggregate = await report(db, user, v3_cycles[0]['id'])
-                except HTTPException as error:
-                    if error.status_code != 409: raise
-            score = aggregate.get('talent_density')
-            return {'score_pct': score, 'target_pct': 85, 'weights': [50, 30, 20],
-                    'status': 'Awaiting data' if score is None else 'Healthy' if score >= 85 else 'Below Target',
-                    'components': aggregate.get('components') or {'primary_stars_core_pct': None, 'secondary_values_avg_pct': None, 'alignment_survey_pct': aggregate.get('score')}}
+            from utils.performance_company import density
+            return await density(db,user,v3_cycles[0])
 
     from utils import performance_v3 as workforce_policy
     workforce = await db.employees.find(tenant_query(tenant_of(user))).to_list(None)

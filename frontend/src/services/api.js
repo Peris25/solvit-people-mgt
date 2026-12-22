@@ -542,3 +542,7 @@ export const getSurveyCompletion = id => api.get(`/surveys/windows/${encodeURICo
 export const getPeerEmailStatus = id => api.get(`/performance/v3/cycles/${encodeURIComponent(id)}/peer-email-status`);
 
 export const getReviewCompletionOverview = () => api.get('/performance/v3/completion-overview');
+
+export const getCompanyPerformance = cycle_id => api.get('/performance/company-overview',{params:{cycle_id}});
+export const getCompanyReview = id => api.get(`/performance/company-overview/${encodeURIComponent(id)}`);
+export const downloadCompanyReviewPdf = id => api.get(`/performance/company-overview/${encodeURIComponent(id)}/pdf`,{responseType:'blob'});

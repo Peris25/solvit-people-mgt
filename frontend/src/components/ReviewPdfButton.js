@@ -8,7 +8,7 @@ export default function ReviewPdfButton({review}) {
   return <span><button type="button" data-testid="review-pdf-btn" className="primary" style={{background:'#df1834',color:'#fff',border:0,borderRadius:8,padding:'10px 16px',minHeight:44,cursor:busy?'wait':'pointer'}} disabled={busy} title="Downloads the last saved review. Save any draft changes first." onClick={async()=>{
     setBusy(true);setError('');
     try {
-      const response=await api.downloadReviewPdf(review.id);
+      const response=await (review.company_readonly?api.downloadCompanyReviewPdf(review.id):api.downloadReviewPdf(review.id));
       if(!(response.data instanceof Blob)||!response.data.type.includes('application/pdf'))throw new Error('The PDF could not be generated. Please retry.');
       const bytes=new Uint8Array(await bytesOf(response.data));
       const signature=String.fromCharCode(...bytes.slice(0,5));

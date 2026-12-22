@@ -297,7 +297,7 @@ def projection(row, user, employee):
     try: personal_grant(user, 'M05', write=True)
     except flow.HTTPException:
         for flag in ('can_self_assess', 'can_manage', 'can_hr_review'): result[flag] = False
-    if hr or flow.released(row):
+    if hr or (user.get('role')=='executive' and not own) or flow.released(row):
         for field in ('manager_assessment', 'section_a_kpi_scores', 'section_a_score', 'section_b_score', 'section_c_score', 'overall_score', 'rating', 'nine_box_placement', 'hr_summary', 'scoring_policy', 'released_at', 'outcomes', 'peer_reconciliation_note'):
             if field in row: result[field] = deepcopy(row[field])
     elif manager:
@@ -326,7 +326,8 @@ def projection(row, user, employee):
             secrets.SystemRandom().shuffle(summary.get('strengthens_team', []))
             secrets.SystemRandom().shuffle(summary.get('more_effective', []))
         result['peer_summary'] = summary
-    return result
+    from utils.performance_visibility import project as visibility
+    return visibility(result,user,employee)
 
 
 async def record(db, user, reference, self_service=False):

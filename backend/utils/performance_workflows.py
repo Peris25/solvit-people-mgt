@@ -106,7 +106,8 @@ def projection(row, user, employee=None):
     if employee:
         from utils.probation_reviews import applies, project
         if applies(row): result = project(row,user,employee,result)
-    return result
+    from utils.performance_visibility import project as visibility
+    return visibility(result,user,employee)
 
 
 async def notify(db, row, event):
