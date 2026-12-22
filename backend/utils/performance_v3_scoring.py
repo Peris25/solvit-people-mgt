@@ -68,14 +68,15 @@ def weighted_kpi_scores(goals, scores, group_weights=None):
     return {'score':rounded(result),'kpi_scores':scores}
 
 
-def section_b(responses, self_values):
+def section_b(responses, self_values, allow_missing_self=False):
     if len(responses)<3: fail('At least three peer reviews are required',409)
-    if not isinstance(self_values, list) or len(self_values) != 5: fail('Provide five self-assessment values')
+    has_self=isinstance(self_values,list) and len(self_values)==5
+    if not has_self and not allow_missing_self: fail('Provide five self-assessment values')
     if any(not isinstance(r.get('scores'), list) or len(r['scores']) != 5 for r in responses): fail('Each peer assessment must contain five values')
     if any(number(r.get('retain'), 0, 10) not in {Decimal(0), Decimal(5), Decimal(10)} for r in responses): fail('Choose Yes, Maybe or No for retention')
     averages=[sum(number(r['scores'][i],0,10) for r in responses)/len(responses) for i in range(5)]
     converted=[min(Decimal(3),max(Decimal(1),Decimal(1)+(Decimal(10)-avg)/2)) for avg in averages]
-    gaps=[number(self_values[i],0,10)-avg for i,avg in enumerate(averages)]
+    gaps=[number(self_values[i],0,10)-avg for i,avg in enumerate(averages)] if has_self else []
     return {'score':rounded(sum(converted)/5),'averages':[rounded(x) for x in averages],
         'dimension_scores':[rounded(x) for x in converted],'gaps':[rounded(x) for x in gaps],
         'flagged':[abs(x)>2 for x in gaps],

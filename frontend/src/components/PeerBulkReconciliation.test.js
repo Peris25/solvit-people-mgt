@@ -14,11 +14,11 @@ test('closing and approving all results require separate confirmations and show 
  const button=text=>[...container.querySelectorAll('button')].find(b=>b.textContent===text);
  expect(button('Close collection and preview all results').disabled).toBe(true);
  await act(async()=>{const input=container.querySelector('textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'Finalize completed feedback now');input.dispatchEvent(new Event('input',{bubbles:true}));});
- await act(async()=>container.querySelectorAll('input[type=checkbox]')[1].click());
+ await act(async()=>container.querySelectorAll('input[type=checkbox]')[2].click());
  await act(async()=>button('Close collection and preview all results').click());
- expect(api.performanceV3Action).toHaveBeenCalledWith('cycles','cycle','peer-bulk-prepare',{reason:'Finalize completed feedback now',confirmed:true,retain_previous_when_empty:true});
+ expect(api.performanceV3Action).toHaveBeenCalledWith('cycles','cycle','peer-bulk-prepare',{reason:'Finalize completed feedback now',confirmed:true,retain_previous_when_empty:true,manager_score_final:true});
  expect(container.textContent).toContain('Blocked employee');expect(button('Approve all ready results').disabled).toBe(true);
- await act(async()=>container.querySelectorAll('input[type=checkbox]')[3].click());
+ await act(async()=>container.querySelectorAll('input[type=checkbox]')[4].click());
  await act(async()=>button('Approve all ready results').click());
  expect(api.performanceV3Action).toHaveBeenLastCalledWith('cycles','cycle','peer-bulk-approve',{batch_id:'batch',confirmed:true,notes:'Finalize completed feedback now',release_ready:false});
  expect(container.textContent).toContain('1 results approved');

@@ -285,25 +285,30 @@ async def release_outcomes(db, user, row, employee):
     placement = row['nine_box_placement']; outcomes = []
     titles = {'Stars': 'Agree project ownership, mentoring and recognition', 'Core_Contributor': 'Refresh the individual development plan',
               'Realignment_Needed': 'Hold HR and manager realignment discussion', 'Culture_Risk': 'Hold values discussion and review bonus eligibility', 'Exit_Track': 'HR review and documented improvement plan'}
-    outcomes.append({'key': 'development', 'title': titles[placement], 'due_on': (process.today() + timedelta(days=7)).isoformat(), 'status': 'Pending'})
+    outcomes.append({'key': 'development', 'title': titles.get(placement,'Review development plan when 360 feedback is available'), 'due_on': (process.today() + timedelta(days=7)).isoformat(), 'status': 'Pending'})
     if pip or placement == 'Exit_Track':
         outcomes.extend({'key': f'pip-{days}', 'title': f'PIP {days}-day checkpoint', 'due_on': (process.today() + timedelta(days=days)).isoformat(), 'status': 'Pending'} for days in (30, 60))
     return outcomes
 
 
 async def release(db, user, reference, body):
-    flow.require_hr(user); process.fields(body, {'expected_version', 'late_reason'})
+    flow.require_hr(user); process.fields(body, {'expected_version', 'late_reason','administrative_override'})
     row, employee = await process.record(db, user, reference); version(row, body.get('expected_version'))
     if row.get('peer_reconciliation_required'):flow.fail('Reconcile the replacement 360 round before releasing updated results.',409)
-    if user.get('employee_id') in process.reference_ids(employee): flow.fail('You cannot release your own review', 403)
-    if row['status'] != 'HR_Reviewed' or not row.get('meeting_completed_at') or row.get('released_at'): flow.fail('Complete the meeting before releasing the review', 409)
-    if process.instant() > datetime.fromisoformat(row['meeting_completed_at']) + timedelta(hours=48):
+    override=body.get('administrative_override') is True
+    if override:
+        if row.get('final_score_policy')!='manager_submitted_kpi' or not row.get('manager_assessment') or not row.get('manager_submitted_at') or row.get('overall_score')!=row.get('section_a_score') or not row.get('line_manager_id') or row['line_manager_id'] in process.reference_ids(employee):flow.fail('An independent submitted manager score is required for administrative release.',409)
+        if len(text(body.get('late_reason'),'administrative release reason'))<10:flow.fail('Explain administrative release in at least ten characters.')
+    if user.get('employee_id') in process.reference_ids(employee) and not override: flow.fail('You cannot release your own review', 403)
+    if row['status'] != 'HR_Reviewed' or (not row.get('meeting_completed_at') and not override) or row.get('released_at'): flow.fail('Complete the meeting before releasing the review', 409)
+    if row.get('meeting_completed_at') and process.instant() > datetime.fromisoformat(row['meeting_completed_at']) + timedelta(hours=48):
         if len(text(body.get('late_reason'), 'late release reason')) < 10: flow.fail('Explain the late release in at least ten characters')
     due = await acknowledgement_due(db, user, employee)
     outcomes = await release_outcomes(db, user, row, employee)
     saved = await process.save(db, user, row, {'status': 'Completed', 'released_at': flow.now(), 'released_by': user['id'], 'ack_due_on': due.isoformat(),
         'late_release_reason': body.get('late_reason', ''), 'outcomes': outcomes,
-        'compensation_handoff': {'final_score': row['overall_score'], 'company_scorecard_required': 80, 'values_hold': row['nine_box_placement'] == 'Culture_Risk', 'status': 'Pending_Finance_Review'}}, 'released')
+        **({'administrative_release_override':{'reason':body['late_reason'],'actor_id':user['id'],'recorded_at':flow.now(),'meeting_pending':not bool(row.get('meeting_completed_at'))}} if override else {}),
+        'compensation_handoff': {'final_score': row['overall_score'], 'company_scorecard_required': 80, 'values_hold': row['nine_box_placement'] == 'Culture_Risk' or row.get('section_b_score') is None, 'status': 'Pending_Finance_Review'}}, 'released')
     await process.notice(db, saved, 'released', 'employee', row['employee_id'], 'Your performance review is released; please acknowledge it')
     await process.hr_notice(db, saved, 'outcomes', 'Track the released review follow-up actions')
     return process.projection(saved, user, employee)

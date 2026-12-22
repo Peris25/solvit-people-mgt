@@ -80,3 +80,49 @@ def test_no_replacement_without_valid_previous_result_remains_blocked():
  entry=next(e for e in batch['entries'] if e['review_id']==row['id'])
  assert entry['status']=='Blocked' and 'no validated previous 360 result' in entry['reason']
  assert row['peer_reconciliation_required'] and row['section_b_score']==1.5
+
+
+def test_manager_final_removes_company_feedback_dependency_and_releases_before_meeting():
+ db,users,row,tasks=ready();row['section_c_score']=None
+ row['manager_submitted_at']='2026-12-20T10:00:00+00:00';row['line_manager_id']='md'
+ db.performance_cycles.docs[0].pop('company_feedback',None)
+ manager=deepcopy(row['manager_assessment']);responses=deepcopy(db.performance_peer_responses.docs)
+ batch=run(bulk.prepare(db,users['hr'],'cycle',{**BODY,'manager_score_final':True}))
+ entry=next(e for e in batch['entries'] if e['review_id']==row['id'])
+ assert entry['status']=='Ready' and entry['proposed_score']==row['section_a_score']
+ result=run(bulk.approve(db,users['hr'],'cycle',{'batch_id':batch['id'],'confirmed':True,'notes':BODY['reason'],'release_ready':True}))
+ assert next(e for e in result['entries'] if e['review_id']==row['id'])['status']=='Released'
+ assert row['overall_score']==row['section_a_score'] and row['section_c_score'] is None
+ assert row['manager_assessment']==manager and db.performance_peer_responses.docs==responses
+ assert not row.get('meeting_completed_at') and row['administrative_release_override']['meeting_pending']
+
+def test_hr_can_publish_own_fixed_independent_manager_score_but_not_approve_own_weighted_result():
+ db,users,row,tasks=ready();operator={**users['p1'],'role':'hr_admin'}
+ row['manager_submitted_at']='2026-12-20T10:00:00+00:00';row['line_manager_id']='md';row['section_c_score']=None
+ batch=run(bulk.prepare(db,operator,'cycle',{**BODY,'manager_score_final':True}))
+ entry=next(e for e in batch['entries'] if e['review_id']==row['id'])
+ assert entry['status']=='Ready'
+ result=run(bulk.approve(db,operator,'cycle',{'batch_id':batch['id'],'confirmed':True,'notes':BODY['reason'],'release_ready':True}))
+ assert next(e for e in result['entries'] if e['review_id']==row['id'])['status']=='Released'
+ assert row['overall_score']==row['section_a_score'] and row['released_by']==operator['id']
+
+def test_manager_final_can_release_with_private_360_aggregate_withheld():
+ db,users,row,tasks=ready();row['manager_submitted_at']='2026-12-20T10:00:00+00:00';row['line_manager_id']='md'
+ current=[r for r in db.performance_peer_responses.docs if r.get('round_id')==row['peer_replacement_round_id'] and r['review_id']==row['id']]
+ db.performance_peer_responses.docs=[r for r in db.performance_peer_responses.docs if r not in current[1:]]
+ batch=run(bulk.prepare(db,users['hr'],'cycle',{**BODY,'manager_score_final':True}))
+ entry=next(e for e in batch['entries'] if e['review_id']==row['id'])
+ assert entry['status']=='Ready'
+ run(bulk.approve(db,users['hr'],'cycle',{'batch_id':batch['id'],'confirmed':True,'notes':BODY['reason'],'release_ready':True}))
+ assert row['released_at'] and row['section_b_score'] is None
+ assert row['overall_score']==row['section_a_score']
+ assert 'averages' not in row['peer_summary'] and row['compensation_handoff']['values_hold']
+
+
+def test_own_administrative_publication_requires_independent_submission_evidence():
+ db,users,row,tasks=ready();operator={**users['p1'],'role':'hr_admin'}
+ row['line_manager_id']='md'
+ batch=run(bulk.prepare(db,operator,'cycle',{**BODY,'manager_score_final':True}))
+ entry=next(e for e in batch['entries'] if e['review_id']==row['id'])
+ assert entry['status']=='Blocked' and 'independently submitted manager' in entry['reason']
+ assert not row.get('released_at') and row['peer_reconciliation_required']

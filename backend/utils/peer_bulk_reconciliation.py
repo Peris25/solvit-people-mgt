@@ -6,8 +6,9 @@ from utils import performance_v3 as process,performance_workflows as flow,peer_r
 CATEGORY='performance_peer_bulk_reconciliation'
 
 async def prepare(db,user,reference,body):
- flow.require_hr(user);process.fields(body,{'reason','confirmed','retain_previous_when_empty'})
+ flow.require_hr(user);process.fields(body,{'reason','confirmed','retain_previous_when_empty','manager_score_final'})
  if 'retain_previous_when_empty' in body and type(body['retain_previous_when_empty']) is not bool:flow.fail('Choose whether to retain previous results.')
+ if 'manager_score_final' in body and type(body['manager_score_final']) is not bool:flow.fail('Choose the final scoring policy.')
  if body.get('confirmed') is not True:flow.fail('Confirm closing collection and excluding outstanding responses.')
  reason=flow.text(body.get('reason'),'collection closure reason',4000)
  if len(reason)<10:flow.fail('Explain collection closure in at least ten characters.')
@@ -23,11 +24,17 @@ async def prepare(db,user,reference,body):
  rows=await db.performance_reviews.find(process.scoped(user,{'peer_replacement_round_id':round['id']})).to_list(None)
  entries=[]
  for row in rows:
-  if not row.get('peer_reconciliation_required'):entries.append({'review_id':row['id'],'status':'Already reconciled'});continue
+  reuse=None
+  if not row.get('peer_reconciliation_required'):
+   if body.get('manager_score_final') and row.get('final_score_policy')=='manager_submitted_kpi' and not flow.released(row):
+    key=row.get('peer_result_candidate_id')
+    reuse=await db.system_settings.find_one(process.scoped(user,{'_id':ObjectId(key),'category':reconcile.CATEGORY,'review_id':row['id'],'round_id':round['id']})) if isinstance(key,str) and ObjectId.is_valid(key) else None
+   elif not (body.get('manager_score_final') and row.get('final_score_policy')!='manager_submitted_kpi'):
+    entries.append({'review_id':row['id'],'status':'Already reconciled'});continue
   try:
-   candidate=await reconcile.prepare(db,user,row['id'],{'expected_version':row['version'],'retain_previous_when_empty':body.get('retain_previous_when_empty',False)})
+   candidate=reconcile.view(reuse) if reuse else await reconcile.prepare(db,user,row['id'],{'expected_version':row['version'],'retain_previous_when_empty':body.get('retain_previous_when_empty',False),'manager_score_final':body.get('manager_score_final',False)})
    entries.append({'review_id':row['id'],'employee_name':candidate['employee_name'],'candidate_id':candidate['id'],'status':'Ready','response_count':candidate['response_count'],'was_released':candidate['was_released'],
-    'retained_previous_360':candidate.get('retained_previous_360',False),'replacement_response_count':candidate.get('replacement_response_count',candidate['response_count']),'previous_score':candidate['old_results'].get('overall_score'),'proposed_score':candidate['new_results']['overall_score'],'unresolved_dispute':candidate.get('unresolved_dispute',False)})
+    'manager_score_final':candidate.get('manager_score_final',False),'retained_previous_360':candidate.get('retained_previous_360',False),'replacement_response_count':candidate.get('replacement_response_count',candidate['response_count']),'previous_score':candidate['old_results'].get('overall_score'),'proposed_score':candidate['new_results']['overall_score'],'unresolved_dispute':candidate.get('unresolved_dispute',False)})
   except HTTPException as error:
    if error.status_code not in {400,403,404,409,422}:raise
    employee=await process.find_employee(db,row['employee_id'],process.tenant_of(user))
@@ -58,7 +65,7 @@ async def approve(db,user,reference,body):
     current=await db.performance_reviews.find_one(process.scoped(user,{'id':entry['review_id']}))
     if not flow.released(current):
      try:
-      await release(db,user,entry['review_id'],{'expected_version':current['version'],'late_reason':notes})
+      await release(db,user,entry['review_id'],{'expected_version':current['version'],'late_reason':notes,**({'administrative_override':True} if entry.get('manager_score_final') else {})})
       result['status']='Released'
      except HTTPException as error:
       if error.status_code not in {400,403,404,409,422}:raise
