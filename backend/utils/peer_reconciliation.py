@@ -28,7 +28,7 @@ def response_fingerprint(rows):return digest(sorted(rows,key=lambda r:str(r['_id
 
 
 def view(candidate):
-    result={key:deepcopy(candidate[key]) for key in ('id','review_id','round_id','employee_name','status','prepared_at','old_results','new_results','was_released','response_count','source_version','unresolved_dispute') if key in candidate}
+    result={key:deepcopy(candidate[key]) for key in ('id','review_id','round_id','employee_name','status','prepared_at','old_results','new_results','was_released','response_count','source_version','unresolved_dispute','retained_previous_360','replacement_response_count') if key in candidate}
     for field in ('comments','strengthens_team','more_effective'):
         secrets.SystemRandom().shuffle(result['new_results']['peer_summary'].get(field,[]))
     return result
@@ -44,7 +44,8 @@ async def context(db,user,reference):
 
 
 async def prepare(db,user,reference,body):
-    process.fields(body,{'expected_version'})
+    process.fields(body,{'expected_version','retain_previous_when_empty'})
+    if 'retain_previous_when_empty' in body and type(body['retain_previous_when_empty']) is not bool:flow.fail('Choose whether to retain previous results.')
     row,employee,cycle,round=await context(db,user,reference)
     if row.get('version')!=body.get('expected_version'):flow.fail('This review changed. Refresh before preparing revised results.',409)
     if not row.get('peer_reconciliation_required'):flow.fail('This replacement result has already been reconciled.',409)
@@ -53,10 +54,23 @@ async def prepare(db,user,reference,body):
     if row.get('status') not in {'Manager_Submitted','HR_Reviewed','Completed'} or not row.get('manager_assessment'):flow.fail('Complete the manager assessment before preparing revised results.',409)
     a=float(scoring.number(row.get('section_a_score'),1,3))
     responses=await db.performance_peer_responses.find(process.scoped(user,{'review_id':row['id'],**peer_rounds.response_filter(user,round)})).to_list(None)
-    peer=scoring.section_b(responses,[item['score'] for item in (row.get('self_assessment') or {}).get('values',[])])
-    peer['response_count']=len(responses)
-    for field in ('comment','strengthens_team','more_effective'):
-        peer['comments' if field=='comment' else field]=[response[field].strip() for response in responses if isinstance(response.get(field),str) and response[field].strip()]
+    retained=not responses and body.get('retain_previous_when_empty') is True
+    baseline=None
+    if retained:
+        previous=row.get('peer_summary')
+        if not isinstance(previous,dict) or previous.get('score') is None or row.get('section_b_score') is None:
+            flow.fail('No replacement feedback and no validated previous 360 result is available. Existing scores remain unchanged.',409)
+        score=float(scoring.number(row['section_b_score'],1,3))
+        if float(scoring.number(previous['score'],1,3))!=score:flow.fail('The previous 360 result needs an integrity review.',409)
+        old_responses=await db.performance_peer_responses.find(process.scoped(user,{'review_id':row['id'],'round_id':{'$exists':False}})).to_list(None)
+        if (previous.get('response_count') or 0)<3 and len(old_responses)<3:flow.fail('The previous 360 result does not have three verified responses.',409)
+        peer=deepcopy(previous)
+        baseline=digest({'summary':previous,'score':row['section_b_score']})
+    else:
+        peer=scoring.section_b(responses,[item['score'] for item in (row.get('self_assessment') or {}).get('values',[])])
+        peer['response_count']=len(responses)
+        for field in ('comment','strengthens_team','more_effective'):
+            peer['comments' if field=='comment' else field]=[response[field].strip() for response in responses if isinstance(response.get(field),str) and response[field].strip()]
     if row.get('section_c_score') is not None:c=float(scoring.number(row['section_c_score'],1,3))
     else:
         feedback=cycle.get('company_feedback')
@@ -64,13 +78,13 @@ async def prepare(db,user,reference,body):
         c=scoring.section_c(feedback['nps'],feedback['csat'])
     from routes.performance import get_rating
     overall=scoring.final(a,peer['score'],c)
-    source=source_fingerprint(row,cycle);response_hash=response_fingerprint(responses)
+    source=source_fingerprint(row,cycle);response_hash=digest({'replacement':response_fingerprint(responses),'previous':baseline}) if retained else response_fingerprint(responses)
     identity=process.key('peer-result-candidate',process.tenant_of(user),round['id'],row['id'],source,response_hash)
     previous=await db.system_settings.find_one({'_id':identity,'tenant_id':process.tenant_of(user),'category':CATEGORY})
     if previous:return view(previous)
     candidate={'_id':identity,'id':str(identity),'tenant_id':process.tenant_of(user),'category':CATEGORY,'review_id':row['id'],'round_id':round['id'],
         'employee_name':employee.get('full_name'),'status':'Prepared','prepared_at':flow.now(),'prepared_by':user['id'],'source_version':row['version'],
-        'source_fingerprint':source,'response_fingerprint':response_hash,'response_count':len(responses),'was_released':flow.released(row),
+        'source_fingerprint':source,'response_fingerprint':response_hash,'response_count':peer.get('response_count',len(old_responses) if retained else len(responses)),'replacement_response_count':len(responses),'retained_previous_360':retained,'previous_360_fingerprint':baseline,'was_released':flow.released(row),
         'unresolved_dispute':(row.get('dispute') or {}).get('status')=='Pending_HR',
         'old_results':{key:row.get(key) for key in ('section_a_score','section_b_score','section_c_score','overall_score','rating','nine_box_placement')},
         'new_results':{'section_a_score':a,'section_b_score':peer['score'],'section_c_score':c,'overall_score':overall,'rating':get_rating(overall),'nine_box_placement':scoring.placement(a,peer['score']),'peer_summary':peer}}
@@ -111,7 +125,11 @@ async def approve(db,user,reference,body):
     if cycle.get('status')!='Open' or round.get('status')!='Active' or not row.get('peer_reconciliation_required') or not row.get('peer_replacement_frozen'):flow.fail('This result is not awaiting reconciliation.',409)
     if candidate['source_fingerprint']!=source_fingerprint(row,cycle):flow.fail('The source assessment changed. Prepare a fresh preview; the frozen peer responses remain preserved.',409)
     responses=await db.performance_peer_responses.find(process.scoped(user,{'review_id':row['id'],**peer_rounds.response_filter(user,round)})).to_list(None)
-    if len(responses)<3 or candidate['response_fingerprint']!=response_fingerprint(responses):flow.fail('The frozen response set needs administrator recovery. No result was changed.',409)
+    if candidate.get('retained_previous_360'):
+        baseline=digest({'summary':row.get('peer_summary'),'score':row.get('section_b_score')})
+        actual=digest({'replacement':response_fingerprint(responses),'previous':baseline})
+        if responses or baseline!=candidate.get('previous_360_fingerprint') or actual!=candidate['response_fingerprint']:flow.fail('The retained 360 source changed. Prepare a fresh preview.',409)
+    elif len(responses)<3 or candidate['response_fingerprint']!=response_fingerprint(responses):flow.fail('The frozen response set needs administrator recovery. No result was changed.',409)
     was_released=flow.released(row)
     if was_released and not row.get('meeting_completed_at'):flow.fail('Confirm the existing review meeting before releasing revised results.',409)
     if (row.get('dispute') or {}).get('status')=='Pending_HR':flow.fail('Resolve the existing written dispute before approving revised results.',409)
@@ -120,7 +138,7 @@ async def approve(db,user,reference,body):
     history=[*deepcopy(row.get('result_revision_history') or []),{'revision':int(row.get('result_revision') or 0),'backup_id':str(backup_id),'recorded_at':now,'was_released':was_released,'released_at':row.get('released_at'),'round_id':row.get('peer_result_round_id') or 'original'}]
     # Section A and any existing Section C are copied unchanged; only B drives the new total.
     update={key:deepcopy(value) for key,value in candidate['new_results'].items() if key!='section_a_score'}
-    update.update(peer_reconciliation_required=False,peer_result_round_id=round['id'],peer_replacement_frozen=True,peer_reconciled_at=now,peer_reconciled_by=user['id'],
+    update.update(peer_reconciliation_required=False,peer_result_round_id=round['id'],peer_replacement_frozen=True,peer_reconciled_at=now,peer_reconciled_by=user['id'],peer_result_source='previous_360' if candidate.get('retained_previous_360') else 'replacement_360',
                   peer_reconciliation_note=notes,result_revision=revision,result_revision_history=history,status='Completed' if was_released else 'HR_Reviewed',hr_reviewed_at=now)
     if not row.get('hr_summary'):update['hr_summary']=notes
     next_row={**row,**update}

@@ -6,7 +6,8 @@ from utils import performance_v3 as process,performance_workflows as flow,peer_r
 CATEGORY='performance_peer_bulk_reconciliation'
 
 async def prepare(db,user,reference,body):
- flow.require_hr(user);process.fields(body,{'reason','confirmed'})
+ flow.require_hr(user);process.fields(body,{'reason','confirmed','retain_previous_when_empty'})
+ if 'retain_previous_when_empty' in body and type(body['retain_previous_when_empty']) is not bool:flow.fail('Choose whether to retain previous results.')
  if body.get('confirmed') is not True:flow.fail('Confirm closing collection and excluding outstanding responses.')
  reason=flow.text(body.get('reason'),'collection closure reason',4000)
  if len(reason)<10:flow.fail('Explain collection closure in at least ten characters.')
@@ -24,9 +25,9 @@ async def prepare(db,user,reference,body):
  for row in rows:
   if not row.get('peer_reconciliation_required'):entries.append({'review_id':row['id'],'status':'Already reconciled'});continue
   try:
-   candidate=await reconcile.prepare(db,user,row['id'],{'expected_version':row['version']})
+   candidate=await reconcile.prepare(db,user,row['id'],{'expected_version':row['version'],'retain_previous_when_empty':body.get('retain_previous_when_empty',False)})
    entries.append({'review_id':row['id'],'employee_name':candidate['employee_name'],'candidate_id':candidate['id'],'status':'Ready','response_count':candidate['response_count'],'was_released':candidate['was_released'],
-    'previous_score':candidate['old_results'].get('overall_score'),'proposed_score':candidate['new_results']['overall_score'],'unresolved_dispute':candidate.get('unresolved_dispute',False)})
+    'retained_previous_360':candidate.get('retained_previous_360',False),'replacement_response_count':candidate.get('replacement_response_count',candidate['response_count']),'previous_score':candidate['old_results'].get('overall_score'),'proposed_score':candidate['new_results']['overall_score'],'unresolved_dispute':candidate.get('unresolved_dispute',False)})
   except HTTPException as error:
    if error.status_code not in {400,403,404,409,422}:raise
    employee=await process.find_employee(db,row['employee_id'],process.tenant_of(user))
@@ -37,8 +38,9 @@ async def prepare(db,user,reference,body):
  return batch
 
 async def approve(db,user,reference,body):
- flow.require_hr(user);process.fields(body,{'batch_id','confirmed','notes'})
+ flow.require_hr(user);process.fields(body,{'batch_id','confirmed','notes','release_ready'})
  if body.get('confirmed') is not True:flow.fail('Confirm the bulk results preview before approval.')
+ if 'release_ready' in body and type(body['release_ready']) is not bool:flow.fail('Choose whether to release ready reviews.')
  notes=flow.text(body.get('notes'),'bulk reconciliation note',4000)
  if len(notes)<10:flow.fail('Explain the bulk reconciliation in at least ten characters.')
  identity=body.get('batch_id')
@@ -51,6 +53,17 @@ async def approve(db,user,reference,body):
    results.append({**entry,'status':'Blocked' if entry.get('unresolved_dispute') else entry['status']});continue
   try:
    result=await reconcile.approve(db,user,entry['review_id'],{'candidate_id':entry['candidate_id'],'confirmed':True,'notes':notes})
+   if body.get('release_ready'):
+    from utils.performance_v3_reviews import release
+    current=await db.performance_reviews.find_one(process.scoped(user,{'id':entry['review_id']}))
+    if not flow.released(current):
+     try:
+      await release(db,user,entry['review_id'],{'expected_version':current['version'],'late_reason':notes})
+      result['status']='Released'
+     except HTTPException as error:
+      if error.status_code not in {400,403,404,409,422}:raise
+      results.append({**entry,'status':'Approved - release pending','reason':str(error.detail)});continue
+    else:result['status']='Released'
    results.append({**entry,'status':result['status']})
   except HTTPException as error:
    if error.status_code not in {400,403,404,409,422}:raise

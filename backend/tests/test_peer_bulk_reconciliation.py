@@ -32,3 +32,51 @@ def test_bulk_requires_hr_confirmation_and_reason_before_closing():
  for user,body in [(users['p1'],BODY),(users['hr'],{**BODY,'confirmed':False}),(users['hr'],{**BODY,'reason':'short'})]:
   with pytest.raises(HTTPException):run(bulk.prepare(db,user,'cycle',body))
  assert db.system_settings.docs==before
+
+
+def test_zero_replacement_retains_previous_360_and_can_release_after_meeting():
+ db,users,row,tasks=ready()
+ db.performance_peer_responses.docs=[r for r in db.performance_peer_responses.docs if r.get('round_id')!=row['peer_replacement_round_id'] or r['review_id']!=row['id']]
+ row['peer_summary']={'score':1.5,'response_count':3,'averages':[9]*5,'comments':['Preserved anonymous feedback']}
+ row['meeting_completed_at']='2026-12-20T10:00:00+00:00'
+ old_summary=deepcopy(row['peer_summary']);old_responses=deepcopy(db.performance_peer_responses.docs)
+ batch=run(bulk.prepare(db,users['hr'],'cycle',{**BODY,'retain_previous_when_empty':True}))
+ entry=next(e for e in batch['entries'] if e['review_id']==row['id'])
+ assert entry['status']=='Ready' and entry['retained_previous_360'] and entry['replacement_response_count']==0
+ result=run(bulk.approve(db,users['hr'],'cycle',{'batch_id':batch['id'],'confirmed':True,'notes':BODY['reason'],'release_ready':True}))
+ assert next(e for e in result['entries'] if e['review_id']==row['id'])['status']=='Released'
+ assert row['peer_summary']==old_summary and row['section_b_score']==1.5 and row['peer_result_source']=='previous_360'
+ assert row['released_at'] and not row['peer_reconciliation_required']
+ assert db.performance_peer_responses.docs==old_responses
+ versions=len(db.removed_employee_records.docs)
+ run(bulk.approve(db,users['hr'],'cycle',{'batch_id':batch['id'],'confirmed':True,'notes':BODY['reason'],'release_ready':True}))
+ assert len(db.removed_employee_records.docs)==versions
+
+@pytest.mark.parametrize('count',[1,2])
+def test_insufficient_new_feedback_does_not_silently_fall_back(count):
+ db,users,row,tasks=ready()
+ current=[r for r in db.performance_peer_responses.docs if r.get('round_id')==row['peer_replacement_round_id'] and r['review_id']==row['id']]
+ db.performance_peer_responses.docs=[r for r in db.performance_peer_responses.docs if r not in current[count:]]
+ row['peer_summary']={'score':1.5,'response_count':3}
+ batch=run(bulk.prepare(db,users['hr'],'cycle',{**BODY,'retain_previous_when_empty':True}))
+ entry=next(e for e in batch['entries'] if e['review_id']==row['id'])
+ assert entry['status']=='Blocked' and 'three' in entry['reason']
+ assert row['section_b_score']==1.5 and row['peer_reconciliation_required']
+
+def test_bulk_release_does_not_bypass_missing_meeting():
+ db,users,row,tasks=ready()
+ batch=run(bulk.prepare(db,users['hr'],'cycle',BODY))
+ result=run(bulk.approve(db,users['hr'],'cycle',{'batch_id':batch['id'],'confirmed':True,'notes':BODY['reason'],'release_ready':True}))
+ entry=next(e for e in result['entries'] if e['review_id']==row['id'])
+ assert entry['status']=='Approved - release pending' and 'meeting' in entry['reason']
+ assert row['status']=='HR_Reviewed' and not row.get('released_at')
+
+
+def test_no_replacement_without_valid_previous_result_remains_blocked():
+ db,users,row,tasks=ready()
+ db.performance_peer_responses.docs=[r for r in db.performance_peer_responses.docs if r.get('review_id')!=row['id']]
+ row.pop('peer_summary',None)
+ batch=run(bulk.prepare(db,users['hr'],'cycle',{**BODY,'retain_previous_when_empty':True}))
+ entry=next(e for e in batch['entries'] if e['review_id']==row['id'])
+ assert entry['status']=='Blocked' and 'no validated previous 360 result' in entry['reason']
+ assert row['peer_reconciliation_required'] and row['section_b_score']==1.5
