@@ -1,0 +1,20 @@
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import CompanyScoreRevision from './CompanyScoreRevision';
+import * as api from '../services/api';
+jest.mock('../services/api');
+global.IS_REACT_ACT_ENVIRONMENT=true;
+let root,container;
+beforeEach(()=>{container=document.createElement('div');document.body.appendChild(container);root=createRoot(container);});
+afterEach(async()=>{await act(async()=>root.unmount());container.remove();jest.resetAllMocks();});
+test('company score preview does not publish until the revised scores are confirmed',async()=>{
+ api.performanceV3Action.mockResolvedValue({data:{id:'revision',company_score:2,entries:[{review_id:'r',employee_name:'Synthetic employee',previous_score:1.5,proposed_score:1.75}],blocked:[],status:'Prepared'}});
+ await act(async()=>root.render(<CompanyScoreRevision cycles={[{id:'cycle',workflow_version:3,cycle_type:'Year_End',cycle_year:2026,status:'Open'}]} onUpdated={jest.fn()}/>));
+ const change=async(el,value)=>act(async()=>{Object.getOwnPropertyDescriptor(el.tagName==='SELECT'?HTMLSelectElement.prototype:HTMLInputElement.prototype,'value').set.call(el,value);el.dispatchEvent(new Event('change',{bubbles:true}));el.dispatchEvent(new Event('input',{bubbles:true}));});
+ await change(container.querySelector('select'),'cycle');await change(container.querySelector('[aria-label="Average NPS"]'),'25');await change(container.querySelector('[aria-label="Average CSAT"]'),'5');
+ await act(async()=>container.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+ expect(api.performanceV3Action).toHaveBeenCalledTimes(1);expect(container.textContent).toContain('1.75');expect(container.querySelector('button.primary').disabled).toBe(true);
+ await act(async()=>container.querySelector('input[type=checkbox]').click());
+ await act(async()=>container.querySelector('button.primary').click());
+ expect(api.performanceV3Action).toHaveBeenLastCalledWith('cycles','cycle','company-score-publish',{preview_id:'revision',confirmed:true});
+});

@@ -1,3 +1,4 @@
+import CompanyScoreRevision from './CompanyScoreRevision';
 import PeerRoundPreview from './PeerRoundPreview';
 import {reviewProgress} from '../utils/reviewProgress';
 import ActionButton from './ActionButton';
@@ -128,6 +129,7 @@ export default function PerformanceV3Panel({ user, onUpdated, createOpen, onClos
           {individual && <><label>Individual KPI approval reference<input required value={individual.approval_reference} onChange={e => setIndividual(old => ({ ...old, approval_reference: e.target.value }))} /></label>{individual.goals.map((g, i) => <fieldset key={g.id} className="pv-card"><legend>{g.objective}</legend><div className="pv-grid">{[['objective', 'Objective'], ['metric', 'Measurement'], ['target', 'Target description'], ['target_value', 'Numeric target'], ['weight', 'Weight %'], ['data_source', 'Data source'], ['owner', 'Owner']].map(([key, label]) => <label key={key}>{label}<input value={g[key] ?? ''} type={['weight', 'target_value'].includes(key) ? 'number' : 'text'} step="any" onChange={e => changeIndividual(i, key, ['weight', 'target_value'].includes(key) ? (e.target.value === '' ? null : Number(e.target.value)) : e.target.value)} /></label>)}</div></fieldset>)}</>}
           <ActionButton className="primary" disabled={busy || !employeeId || !role} disabledReason={!employeeId ? 'Choose an employee first.' : !role ? 'Choose an approved role before saving employee KPIs.' : ''}>Save employee KPIs</ActionButton>
         </form></details>
+      <CompanyScoreRevision cycles={setup.cycles} onUpdated={async()=>{await load();await onUpdated();}}/>
       <PeerRoundPreview cycles={setup.cycles} />
       <section className="pv-card"><h2>2. Review cycle tracker</h2><p>Use Create Review to send a cycle to selected employees. Open an employee review below to assess, arrange the meeting or release it.</p>
         <button onClick={load} disabled={busy}>Refresh tracker</button>
