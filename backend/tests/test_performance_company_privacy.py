@@ -86,3 +86,18 @@ def test_executive_matrix_is_read_only_and_employee_matrix_is_forbidden():
  with patch.object(performance,'get_db',return_value=db),patch.object(performance,'get_current_user',return_value=users['staff']):
   with pytest.raises(HTTPException):run(performance.get_nine_box_matrix(None,2026))
  assert db.performance_reviews.docs==before
+
+
+def test_open_alignment_uses_linked_survey_results_without_exposing_answers():
+ db,users,cycle,row,employee=fixture();executive={**users['manager'],'role':'executive'}
+ cycle.pop('alignment_collection_closed_at',None);cycle['alignment_window_id']='linked-window'
+ db.survey_responses.docs=[{'tenant_id':'solvit','survey_window_id':'linked-window','overall_alignment_score':80.1,'pillar_1_score':81.3,'pillar_2_score':84.3,'pillar_3_score':74.7,'respondent_id':'private'} for _ in range(3)]
+ db.survey_responses.docs.append({'tenant_id':'other-tenant','survey_window_id':'linked-window','overall_alignment_score':0})
+ before=deepcopy(db.survey_responses.docs)
+ result=run(company.density(db,executive,cycle))
+ assert result['components']['alignment_survey_pct']==80.1
+ assert result['alignment']=={'response_count':3,'provisional':True,'pillars':{'Environment':81.3,'Values Alignment':84.3,'Rewards & Recognition':74.7}}
+ assert result['score_pct'] is None and 'respondent_id' not in str(result)
+ assert db.survey_responses.docs==before
+ db.survey_responses.docs.pop(0)
+ assert run(company.density(db,executive,cycle))['components']['alignment_survey_pct'] is None

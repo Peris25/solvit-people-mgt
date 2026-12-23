@@ -65,20 +65,27 @@ async def density(db,user,cycle):
  placements=[r for r in released if r.get('nine_box_placement') in {'Stars','Core_Contributor','Culture_Risk','Realignment_Needed','Exit_Track'}]
  primary=round(sum(r['nine_box_placement'] in {'Stars','Core_Contributor'} for r in placements)/len(placements)*100,2) if placements else None
  values=round(sum((3-v)/2*100 for v in valid_values)/len(valid_values),2) if valid_values else None
- alignment=None;survey_count=0;reasons=[]
- if not cycle.get('alignment_collection_closed_at'):reasons.append('Alignment collection is still open')
- else:
-  answers=await db.survey_responses.find(process.scoped(user,{'cycle_id':cycle['id'],'performance_workflow_version':3})).to_list(None)
-  survey_count=len(answers)
-  scores=[r.get('overall_alignment_score') for r in answers if isinstance(r.get('overall_alignment_score'),(int,float)) and not isinstance(r.get('overall_alignment_score'),bool) and 0<=r['overall_alignment_score']<=100]
-  if len(scores)>=3 and len(scores)==len(answers):alignment=round(sum(scores)/len(scores),2)
-  else:reasons.append('At least three valid Alignment responses are required')
+ alignment=None;survey_count=0;reasons=[];pillars={}
+ closed=bool(cycle.get('alignment_collection_closed_at'))
+ sources=[{'cycle_id':cycle['id'],'performance_workflow_version':3}]
+ if cycle.get('alignment_window_id'):sources.append({'survey_window_id':str(cycle['alignment_window_id'])})
+ answers=await db.survey_responses.find(process.scoped(user,{'$or':sources})).to_list(None)
+ survey_count=len(answers)
+ def average(field):
+  scores=[r.get(field) for r in answers if isinstance(r.get(field),(int,float)) and not isinstance(r.get(field),bool) and 0<=r[field]<=100]
+  return round(sum(scores)/len(scores),1) if len(scores)>=3 and len(scores)==len(answers) else None
+ alignment=average('overall_alignment_score')
+ if alignment is not None:
+  pillars={name:average(field) for name,field in [('Environment','pillar_1_score'),('Values Alignment','pillar_2_score'),('Rewards & Recognition','pillar_3_score')]}
+ else:reasons.append('At least three valid Alignment responses are required')
+ if not closed:reasons.append('Alignment collection is still open; survey results are provisional')
  if missing:reasons.append(str(len(missing))+' eligible employees do not yet have a released review in this cycle')
  if len(valid_values)!=len(released):reasons.append('Some released reviews have no valid 360 score')
  if len(placements)!=len(released):reasons.append('Some released reviews have no talent placement')
- complete=bool(eligible and not missing and len(released)==len(eligible) and len(valid_values)==len(eligible) and len(placements)==len(eligible) and alignment is not None)
+ complete=bool(eligible and not missing and len(released)==len(eligible) and len(valid_values)==len(eligible) and len(placements)==len(eligible) and alignment is not None and closed)
  total=round(primary*.5+values*.3+alignment*.2,2) if complete else None
  return {'score_pct':total,'target_pct':85,'status':'Incomplete coverage' if total is None else 'Healthy' if total>=85 else 'Below Target','weights':[50,30,20],
   'cycle_id':cycle['id'],'cycle_label':str(cycle.get('cycle_type','')).replace('_',' ')+' '+str(cycle.get('cycle_year','')),
   'components':{'primary_stars_core_pct':primary,'secondary_values_avg_pct':values,'alignment_survey_pct':alignment},
+  'alignment':{'response_count':survey_count,'provisional':not closed,'pillars':pillars},
   'coverage':{'eligible':len(eligible),'released':len(released),'valid_values':len(valid_values),'placements':len(placements),'alignment_responses':survey_count,'complete':complete},'missing':missing,'missing_reasons':reasons}
