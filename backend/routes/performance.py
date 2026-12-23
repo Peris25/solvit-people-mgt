@@ -533,7 +533,7 @@ async def update_nine_box_placement(employee_id: str, request: Request):
 @router.get("/nine-box/matrix")
 async def get_nine_box_matrix(request: Request, cycle_year: Optional[int] = None):
     user = await get_current_user(request)
-    if user.get("role") not in workflow.HR: raise HTTPException(403, "Named performance matrix is HR-only")
+    if user.get("role") not in workflow.HR | {"executive"}: raise HTTPException(403, "Named performance matrix requires HR or executive access")
     from utils.employee_access import personal_grant
     personal_grant(user, "M05")
     db = get_db()
@@ -550,7 +550,7 @@ async def get_nine_box_matrix(request: Request, cycle_year: Optional[int] = None
         placement = r.get("nine_box_placement")
         if placement in matrix:
             try:
-                emp = await workflow.employee_access(db, user, r["employee_id"])
+                emp = await workflow.find_employee(db, r["employee_id"], tenant_of(user)) if user.get("role") == "executive" else await workflow.employee_access(db, user, r["employee_id"])
             except HTTPException as error:
                 if error.status_code in (403, 404): continue
                 raise

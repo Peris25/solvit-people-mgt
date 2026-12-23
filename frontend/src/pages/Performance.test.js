@@ -280,3 +280,16 @@ test('printing a review keeps its host visible and expands saved sections tempor
  expect(detail.open).toBe(false);
  expect(api.performanceV3Action).not.toHaveBeenCalled();
 });
+
+
+test('executive can open the company nine-box without placement editing',async()=>{
+ useAuth.mockReturnValue({user:{role:'executive',id:'leader'}});
+ api.getCompanyPerformance.mockResolvedValue({data:{reviews:[],cycles:[]}});
+ api.getNineBoxMatrix.mockResolvedValue({data:{Stars:[{employee_id:'staff',name:'Synthetic colleague',score:1.2}]}});
+ await render(<Performance/>);
+ await click('9-Box Matrix');
+ expect(container.textContent).toContain('Synthetic colleague');
+ expect(container.textContent).toContain('Read-only company matrix');
+ expect(container.querySelector('[data-testid="ninebox-emp-staff"]').draggable).toBe(false);
+ expect(api.updateNineBoxPlacement).not.toHaveBeenCalled();
+});

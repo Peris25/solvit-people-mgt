@@ -71,3 +71,18 @@ def test_complete_company_coverage_uses_the_approved_composite_without_inventing
  result=run(company.density(db,executive,cycle))
  assert result['score_pct']==84.0 and result['coverage']['complete'] and not result['missing']
  assert result['components']['secondary_values_avg_pct']==60.0
+
+
+def test_executive_matrix_is_read_only_and_employee_matrix_is_forbidden():
+ from unittest.mock import patch
+ from routes import performance
+ db,users,cycle,row,employee=fixture()
+ before=deepcopy(db.performance_reviews.docs)
+ executive={**users['manager'],'role':'executive'}
+ with patch.object(performance,'get_db',return_value=db),patch.object(performance,'get_current_user',return_value=executive):
+  matrix=run(performance.get_nine_box_matrix(None,2026))
+  assert any(r['employee_id']=='staff' for r in matrix['Exit_Track'])
+  with pytest.raises(HTTPException):run(performance.update_nine_box_placement('staff',None))
+ with patch.object(performance,'get_db',return_value=db),patch.object(performance,'get_current_user',return_value=users['staff']):
+  with pytest.raises(HTTPException):run(performance.get_nine_box_matrix(None,2026))
+ assert db.performance_reviews.docs==before

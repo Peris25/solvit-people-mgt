@@ -368,13 +368,13 @@ def test_goals_require_employee_signoff_before_assessment_and_cannot_change_afte
     assert db.performance_reviews.docs[0]['goals_acknowledged_by'] == users['staff']['id']
 
 
-def test_named_nine_box_is_hr_only_and_other_tenant_scores_are_not_exposed():
+def test_named_nine_box_executive_access_keeps_other_tenant_scores_private():
     db, users = fixture(); row = create(db, users)
     stored = db.performance_reviews.docs[0]; stored.update(nine_box_placement='Stars', overall_score=1.2)
     with patch.object(performance,'get_db', return_value=db), patch.object(performance,'get_current_user',return_value={**users['hr'], 'tenant_id':'different-tenant'}):
         assert all(not items for items in run(performance.get_nine_box_matrix(None,2026)).values())
     with patch.object(performance,'get_db', return_value=db), patch.object(performance,'get_current_user',return_value={**users['manager'], 'role':'executive'}):
-        with pytest.raises(HTTPException): run(performance.get_nine_box_matrix(None,2026))
+        assert isinstance(run(performance.get_nine_box_matrix(None,2026)),dict)
 
 
 def test_staff_home_contains_only_own_performance_action_and_no_unreleased_score():

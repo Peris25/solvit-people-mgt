@@ -117,7 +117,7 @@ export default function Performance() {
 
   const handleDrop = async (targetKey, e) => {
     e.preventDefault();
-    if (!draggedEmp || draggedEmp.fromKey === targetKey) { setDraggedEmp(null); return; }
+    if (!isHR || !draggedEmp || draggedEmp.fromKey === targetKey) { setDraggedEmp(null); return; }
     // Optimistically update UI
     setNineBox(prev => {
       const next = { ...prev };
@@ -177,11 +177,11 @@ export default function Performance() {
                     <div style={{ flex: 1 }}>
                       {myEmps.map(emp => (
                         <div key={emp.employee_id}
-                          draggable={emp.workflow_version !== 3}
-                          onDragStart={() => { if (emp.workflow_version !== 3) setDraggedEmp({ emp, fromKey: cell.key }); }}
+                          draggable={isHR && emp.workflow_version !== 3}
+                          onDragStart={() => { if (isHR && emp.workflow_version !== 3) setDraggedEmp({ emp, fromKey: cell.key }); }}
                           onDragEnd={() => setDraggedEmp(null)}
                           data-testid={`ninebox-emp-${emp.employee_id}`}
-                          style={{ fontSize: '11px', padding: '4px 6px', borderTop: '1px solid rgba(25,25,25,0.06)', cursor: 'grab', userSelect: 'none', transition: 'background-color 0.1s' }}
+                          style={{ fontSize: '11px', padding: '4px 6px', borderTop: '1px solid rgba(25,25,25,0.06)', cursor: isHR ? 'grab' : 'default', userSelect: 'none', transition: 'background-color 0.1s' }}
                           onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.6)'}
                           onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
                         >
@@ -200,7 +200,7 @@ export default function Performance() {
             <span>Low (2.0+)</span><span>← KPI PERFORMANCE (Section A) →</span><span>High (1.0-1.49)</span>
           </div>
           <div style={{ marginTop: '12px', padding: '10px 14px', backgroundColor: '#FEF3C7', border: '1px solid #FCD34D', fontSize: '11px', color: '#78350F' }}>
-            Tip: Drag an employee card between cells to reassign their 9-box placement. Y-axis = Section B values alignment (peer scores 7-10/4-7/&lt;4). X-axis = Section A KPI score. Values failure is non-negotiable — high KPI does NOT override low values.
+            {!isHR ? 'Read-only company matrix. Placements are managed by HR.' : <>Tip: Drag an employee card between cells to reassign their 9-box placement. Y-axis = Section B values alignment (peer scores 7-10/4-7/&lt;4). X-axis = Section A KPI score. Values failure is non-negotiable — high KPI does NOT override low values.</>}
           </div>
         </div>
       </div>
@@ -247,7 +247,7 @@ export default function Performance() {
       </div>}
       {/* Tabs */}
       <div style={{ display: 'flex', gap: '0', borderBottom: '2px solid rgba(25,25,25,0.1)', marginBottom: '20px' }}>
-        {(['hr_admin', 'hr_manager', 'general_manager'].includes(user?.role) ? ['reviews', '9-box'] : ['reviews']).map(t => (
+        {(['hr_admin', 'hr_manager', 'general_manager', 'executive'].includes(user?.role) ? ['reviews', '9-box'] : ['reviews']).map(t => (
           <button key={t} onClick={() => { setTab(t); if (t === '9-box') loadNineBox(); }}
             style={{ padding: '10px 20px', backgroundColor: 'transparent', border: 'none', borderBottom: tab === t ? '2px solid #FF353F' : '2px solid transparent', marginBottom: '-2px', cursor: 'pointer', fontSize: '12px', fontWeight: tab === t ? 700 : 400, color: tab === t ? '#FF353F' : '#525252', fontFamily: 'Arial', textTransform: 'uppercase', letterSpacing: '0.1em' }}>
             {t === '9-box' ? '9-Box Matrix' : 'Reviews'}
