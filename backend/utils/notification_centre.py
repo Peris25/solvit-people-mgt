@@ -33,6 +33,8 @@ PREVIEWS = {
 
 
 def category_of(row):
+    if isinstance(row.get("data"),dict) and row["data"].get("performance_review_id"):
+        return "Performance"
     if isinstance(row.get('data'),dict) and row['data'].get('policy_id'):
         return 'Policies'
     value = token(row.get("category"))
@@ -414,10 +416,13 @@ async def list_inbox(db, user, *, category=None, kind=None, read_status="all", o
             kind_value = "Action required"
         if data.get("performance_peer_completion"):
             title,message=row["title"],"All assigned 360 reviews submitted."
+        from utils.performance_result_copy import for_recipient
+        result_copy=await for_recipient(db,row,user.get('employee_id')) if link and category_value=='Performance' else None
+        if result_copy:title,message=result_copy['title'],result_copy['message']
         group = str(data.get("cycle_id")) if str(data.get("performance_event") or "").startswith("peer-replacement:") else None
         created = date_value(row.get("created_at"))
         return {"_peer_group":group,"id": storage_key(row), "title": title, "message": message,
-                        "category": category_value, "kind": kind_value, "sender": "System" if row.get("rule_id") else "Solvit People",
+                        "link_label":result_copy["link_label"] if result_copy else None, "category": category_value, "kind": kind_value, "sender": "System" if row.get("rule_id") else "Solvit People",
                         "created_at": created.isoformat() if created else None, "link": link, "action": action,
                         # Legacy flags remain a baseline; new reads never change
                         # that shared flag, including for role broadcasts.

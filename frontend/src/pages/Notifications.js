@@ -103,7 +103,7 @@ export default function Notifications() {
             <small>{eatDay(item.created_at) ? new Date(item.created_at).toLocaleString('en-KE', { timeZone: 'Africa/Nairobi' }) + ' EAT' : 'Time not recorded'} · {item.is_read ? 'Read' : 'Unread'}</small>
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '12px', marginTop: '12px' }}>
               {!item.is_read && <button onClick={() => read(item)} disabled={busy != null} style={buttonStyle}>{busy === item.id ? 'Saving…' : 'Mark as read'}</button>}
-              {safeNotificationLink(item.link) && <Link to={item.link} aria-disabled={busy!==null} onClick={event=>open(item,event)} style={{ ...buttonStyle, display: 'inline-flex', alignItems: 'center' }}>Open related record</Link>}
+              {safeNotificationLink(item.link) && <Link to={item.link} aria-disabled={busy!==null} onClick={event=>open(item,event)} style={{ ...buttonStyle, display: 'inline-flex', alignItems: 'center' }}>{item.link_label==='View my results'?'View my results':'Open related record'}</Link>}
               {item.action?.kind === 'leave' && <>
                 <button disabled={busy != null} onClick={() => decide(item, 'Approve')} style={{ ...buttonStyle, color: '#166534' }}>Approve</button>
                 <button disabled={busy != null} onClick={() => decide(item, 'Reject')} style={{ ...buttonStyle, color: '#B91C1C' }}>Reject</button>

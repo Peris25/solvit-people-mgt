@@ -144,11 +144,12 @@ async def deliver_item(db, row):
             target=item.get('link')
             if isinstance(target,str) and target.startswith('/performance?'):
                 link=portal_link(target)
+        if item.get('link_label')=='View my results':message=item['message']
         # Projection applies the same authorization and private-content redaction
         # as the bell; raw notification messages never enter email bodies.
         result = await action_email(db, tenant_of(row), event_key(row), address,
             item['title'], message, link,
-            'performance.notification' if (row.get('data') or {}).get('performance_v3') else 'notification.inbox', retry_skipped=True)
+            'performance.notification' if (row.get('data') or {}).get('performance_v3') else 'notification.inbox', retry_skipped=True, button_label=item.get('link_label'))
         if result.get('reason') == 'claim_unavailable' or (result.get('status') not in {'sent', 'failed'} and result.get('reason') != 'duplicate_event'):
             complete = False
     return complete

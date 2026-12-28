@@ -44,10 +44,12 @@ async def deliver(db, tenant):
                 addresses = await role_addresses(db, {item['recipient_role']}, tenant)
                 subject_address = await employee_address(db, data.get('employee_id'), tenant)
                 addresses = [address for address in addresses if address != subject_address]
+            from utils.performance_result_copy import for_recipient
+            result_copy=await for_recipient(db,item,item.get('recipient_id'))
             outcomes=[]
             for address in addresses:
-                outcome=await action_email(db, tenant, 'performance-v3:' + str(item['_id']), address, item['title'],
-                                   await body(db, item, item.get('recipient_id')), portal_link('/performance') + suffix,'performance.notification')
+                outcome=await action_email(db, tenant, 'performance-v3:' + str(item['_id']), address, result_copy['title'] if result_copy else item['title'],
+                                   result_copy['message'] if result_copy else await body(db, item, item.get('recipient_id')), portal_link('/performance') + suffix,'performance.notification', **({'button_label':result_copy['link_label']} if result_copy else {}))
                 outcomes.append('sent' if outcome.get('status')=='sent' or outcome.get('previous_status')=='sent' else outcome.get('previous_status') or outcome.get('status','failed'))
             accepted=bool(outcomes) and all(status=='sent' for status in outcomes)
             state='accepted' if accepted else 'no_recipient' if not outcomes else 'failed' if 'failed' in outcomes else 'pending_or_skipped'

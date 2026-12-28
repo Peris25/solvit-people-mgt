@@ -61,13 +61,13 @@ def portal_link(path, reference=None):
     return base + path + (quote(str(reference), safe='') if reference is not None else '')
 
 
-async def action_email(db, tenant, event, to, subject, message, link, template_key=None, *, retry_skipped=False):
+async def action_email(db, tenant, event, to, subject, message, link, template_key=None, *, retry_skipped=False, button_label=None):
     if not to or not outbound_email_enabled():
         return {'status': 'skipped'}
     address = normalize_email(to)
     claim_id = ObjectId(hashlib.sha256(f'email-event:{tenant}:{event}:{address}'.encode()).hexdigest()[:24])
     from utils.email_content import action_button, action_label
-    html = ''.join('<p>' + escape(part) + '</p>' for part in message.split('\n\n') if part) + action_button(link, action_label(link)) + '<p>The button opens the relevant item in Solvit People. Sign in with your work account if prompted. For questions, contact HR or IT; this is an automated email.</p>'
+    html = ''.join('<p>' + escape(part) + '</p>' for part in message.split('\n\n') if part) + action_button(link, button_label or action_label(link)) + '<p>The button opens the relevant item in Solvit People. Sign in with your work account if prompted. For questions, contact HR or IT; this is an automated email.</p>'
     claim = {'_id': claim_id, 'tenant_id': tenant, 'event_key': event, 'to': address,
              'subject': subject, 'body_html': html, 'delivery_claim': True, 'template_key': template_key, 'status': 'dispatching',
              'sent_at': datetime.now(timezone.utc).isoformat()}
@@ -79,7 +79,7 @@ async def action_email(db, tenant, event, to, subject, message, link, template_k
             if previous and previous.get('status') == 'skipped':
                 await db.email_log.delete_one({'_id': claim_id, 'status': 'skipped'})
                 return await action_email(db, tenant, event, to, subject, message, link,
-                                          template_key, retry_skipped=True)
+                                          template_key, retry_skipped=True, button_label=button_label)
         previous=await db.email_log.find_one({'_id':claim_id})
         return {'status':'skipped','reason':'duplicate_event','previous_status':(previous or {}).get('status','unknown')}
     except Exception:
