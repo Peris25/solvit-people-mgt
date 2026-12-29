@@ -349,6 +349,9 @@ async def list_inbox(db, user, *, category=None, kind=None, read_status="all", o
             return None
         if category_value == "Performance" and (row.get("data") or {}).get("performance_review_id") and not link:
             return None  # Removed/unavailable reviews must not become generic stale alerts.
+        # Unsupported Recognition events must not become generic inbox/email noise.
+        # Preserve source records for investigation; performance-linked rows route separately.
+        if category_value=='Recognition':return None
         title, message = PREVIEWS[category_value]
         if data.get('policy_id') and link:
             from utils.legacy_security import policy_record

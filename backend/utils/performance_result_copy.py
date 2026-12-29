@@ -14,6 +14,7 @@ async def for_recipient(db,notification,recipient):
  if str(data.get('performance_event') or '').split(':',1)[0] not in EVENTS or not data.get('performance_review_id') or not recipient:return None
  try:review=await find_linked_record(db.performance_reviews,data['performance_review_id'],notification)
  except flow.HTTPException:return None
+ if review.get('cycle_type')=='Probation':return None
  employee=await find_employee(db,review.get('employee_id'),tenant_of(notification))
  if not employee or recipient not in reference_ids(employee) or not flow.released(review):return None
  return wording(review)

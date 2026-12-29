@@ -196,6 +196,12 @@ async def send_email(
         await _log_skip(db, None, "no recipient", template_key)
         return {"status": "skipped", "message": "no recipient"}
 
+    from utils.hr_email_hold import held
+    if await held(db,to):
+        return {'status':'skipped','reason':'hr_email_paused','message':'HR email delivery is temporarily paused'}
+    if str(subject or '').strip().casefold()=='recognition update':
+        return {'status':'skipped','reason':'generic_notification_blocked','message':'A specific event and action are required'}
+
     is_formal = template_key in FORMAL_TEMPLATE_KEYS
     mode, bucket = await _resolve_smtp(db, is_formal or sensitive)
     if not bucket:
@@ -240,6 +246,8 @@ async def send_email(
     # Plain-text callers remain supported with escaped HTML generated from their text.
     if html is None and isinstance(text, str):
         html = '<p>' + escape(text).replace('\n', '<br>') + '</p>'
+    if str(subject or '').strip().casefold()=='recognition update':
+        return {'status':'skipped','reason':'generic_notification_blocked','message':'A specific event and action are required'}
     invalid = content_error(subject, html)
     if invalid:
         await _log_skip(db, to, invalid, template_key, mode=mode)
@@ -362,7 +370,7 @@ async def process_retry_queue(db) -> int:
         if result.get("reason") == "outbound_email_disabled":
             await db.email_retry_queue.update_one({"_id": row["_id"]}, {"$set": {"status": "pending"}})
             break
-        if result.get('reason') in {'invalid_email_content', 'missing_email_template', 'recipient_review_required'}:
+        if result.get('reason') in {'invalid_email_content', 'missing_email_template', 'recipient_review_required','hr_email_paused','generic_notification_blocked'}:
             final_status = 'blocked'
         else:
             final_status = "sent" if result.get("status") == "sent" else "exhausted" if row["retry_count"] >= len(RETRY_DELAYS_MIN) else "requeued"
